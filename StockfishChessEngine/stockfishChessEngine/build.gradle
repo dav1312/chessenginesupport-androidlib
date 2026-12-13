@@ -10,6 +10,10 @@ android {
         applicationId "com.kalab.chess.stockfishengine"
         minSdk 21
         targetSdk 35
+        def appVersionCode = (project.findProperty("versionCode") ?: 1).toString().toInteger()
+        def appVersionName = (project.findProperty("versionName") ?: "1.0").toString()
+        versionCode appVersionCode
+        versionName appVersionName
     }
 
     buildTypes {
