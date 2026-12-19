@@ -11,7 +11,7 @@ fi
 src=$1
 dst=$2
 
-if [[ ! -d "$src/src" || ! -f "$src/Makefile" || ! -f "$src/Copying.txt" ]]; then
+if [[ ! -d "$src/src" || ! -f "$src/src/Makefile" || ! -f "$src/Copying.txt" ]]; then
     echo "error: '$src' is not a complete Stockfish source tree" >&2
     exit 1
 fi
@@ -34,7 +34,7 @@ if [ -n "$placeholder" ]; then
     mv -f "$placeholder" "$dst/README.md"
 fi
 
-if [[ ! -f "$dst/Copying.txt" || ! -f "$dst/Makefile" || ! -d "$dst/src" ]]; then
+if [[ ! -f "$dst/Copying.txt" || ! -f "$dst/src/Makefile" || ! -d "$dst/src" ]]; then
     echo "error: bundled source tree is incomplete" >&2
     exit 1
 fi
