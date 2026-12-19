@@ -11,7 +11,7 @@ repository intentionally does not ship prebuilt engine binaries.
 
 # Engine authors: how to provide a chess engine using this library #
 
-  * See the StockfishChessEngine directory for an example of an app which provides Stockfish to other apps
+  * See the StockfishChessEngine directory for an example of an app which provides Stockfish to other apps. Its Gradle build uses the top-level ChessEngineSupportLibrary project directly, so there is no second library copy inside StockfishChessEngine.
 
 # GUI authors: how to support the open exchange format #
 

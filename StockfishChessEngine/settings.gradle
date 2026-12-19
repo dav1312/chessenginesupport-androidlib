@@ -1,2 +1,3 @@
 include ':chessEngineSupportLibrary'
+project(':chessEngineSupportLibrary').projectDir = file('../ChessEngineSupportLibrary/chessEngineSupportLibrary')
 include ':stockfishChessEngine'
