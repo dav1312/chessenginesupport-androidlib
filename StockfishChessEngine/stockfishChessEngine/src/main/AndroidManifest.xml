@@ -27,12 +27,12 @@
 
             <meta-data
                 android:name="chess.provider.engine.authority"
-                android:value="com.kalab.chess.stockfishengine.StockfishEngineProvider" />
+                android:value="org.stockfishchess.engine.StockfishEngineProvider" />
         </activity>
 
         <provider
             android:name="com.kalab.chess.stockfishengine.StockfishEngineProvider"
-            android:authorities="com.kalab.chess.stockfishengine.StockfishEngineProvider"
+            android:authorities="org.stockfishchess.engine.StockfishEngineProvider"
             android:exported="true" />
     </application>
 
