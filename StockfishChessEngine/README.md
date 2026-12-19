@@ -4,7 +4,8 @@ This example app provides the Stockfish Chess engine to other Android apps.
 
 It now targets **ARM64 only**. The current Stockfish binary is injected by CI
 from the official Stockfish ARM64 build artifact; no prebuilt engine binaries
-are kept in this repository.
+are kept in this repository. The matching source tree is also extracted into
+the APK assets by `../scripts/bundle_stockfish_source.sh`.
 
 # How to provide a chess engine using the chess engine support library #
 
