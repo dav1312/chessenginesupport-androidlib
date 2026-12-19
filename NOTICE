@@ -1,0 +1,41 @@
+Chess Engine Support Library / Stockfish Chess Engine Android wrapper
+=====================================================================
+
+This repository contains two different kinds of material:
+
+1. Wrapper and library source code
+----------------------------------
+
+The chess engine support library and the StockfishChessEngine wrapper
+contain code distributed under the Apache License, Version 2.0. See LICENSE
+for the complete license text.
+
+The OEX engine provider and resolver classes are based on the original
+ChessEngineSupportLibrary sources and carry Apache 2.0 license headers.
+
+2. Stockfish engine binary
+--------------------------
+
+Stockfish itself is distributed under the GNU General Public License,
+version 3 (GPL-3.0). See licenses/GPL-3.0.txt for the complete license text,
+and https://github.com/official-stockfish/Stockfish/blob/master/Copying.txt
+for the upstream license.
+
+The Stockfish binary is NOT checked into this repository. It is injected at
+build time from the official Stockfish ARM64 CI artifact by the Stockfish
+workflow. The corresponding source for a distributed APK is the Stockfish
+commit referenced by the CI run or release that produced the artifact.
+
+This repository therefore does not distribute any prebuilt Stockfish or
+asmFish binaries. If you redistribute the generated APK, make sure that the
+GPL license text and corresponding engine source remain available with it.
+
+Source locations
+----------------
+
+Wrapper source:
+  https://github.com/dav1312/chessenginesupport-androidlib
+
+Stockfish source and CI artifacts:
+  https://github.com/official-stockfish/Stockfish
+  https://github.com/official-stockfish/Stockfish/actions
