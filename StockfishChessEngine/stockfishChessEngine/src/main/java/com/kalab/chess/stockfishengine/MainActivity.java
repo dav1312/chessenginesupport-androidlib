@@ -1,5 +1,7 @@
 package com.kalab.chess.stockfishengine;
 
+import org.stockfishchess.engine.R;
+
 import android.app.Activity;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
