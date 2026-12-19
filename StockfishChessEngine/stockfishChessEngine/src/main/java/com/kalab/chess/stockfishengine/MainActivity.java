@@ -18,6 +18,10 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +29,11 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
 
 	private static final String CHANNEL_ID = "stockfish_releases_channel";
+	private static final Set<String> ALLOWED_EXTERNAL_HOSTS = new HashSet<>(Arrays.asList(
+			"github.com", "api.github.com", "objects.githubusercontent.com",
+			"stockfishchess.org", "www.stockfishchess.org", "official-stockfish.github.io",
+			"discord.gg", "bsky.app", "x.com", "play.google.com", "f-droid.org"));
+
 	private final ExecutorService executor = Executors.newFixedThreadPool(2);
 
 	private ProgressBar progressReleases;
@@ -181,7 +190,14 @@ public class MainActivity extends Activity {
 	}
 
 	private void openUrl(String url) {
-		Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+		Uri uri = Uri.parse(url);
+		String scheme = uri.getScheme();
+		String host = uri.getHost();
+		if (!"https".equalsIgnoreCase(scheme) || host == null || !ALLOWED_EXTERNAL_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
+			Log.w("MainActivity", "Blocked external URL: scheme or host not allowed");
+			return;
+		}
+		Intent intent = new Intent(Intent.ACTION_VIEW, uri);
 		startActivity(intent);
 	}
 
