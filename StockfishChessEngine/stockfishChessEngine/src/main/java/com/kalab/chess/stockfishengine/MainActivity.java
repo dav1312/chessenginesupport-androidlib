@@ -3,24 +3,32 @@ package com.kalab.chess.stockfishengine;
 import org.stockfishchess.engine.R;
 
 import android.app.Activity;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
-import android.content.Context;
+import android.app.Dialog;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Html;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -30,13 +38,29 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
-	private static final String CHANNEL_ID = "stockfish_releases_channel";
+	private static final String PREFS_NAME = "stockfish_prefs";
+	private static final String KEY_WELCOME_SHOWN = "welcome_shown";
+	private static final String KEY_LEGACY_LAST_RELEASE = "last_release_tag";
+	private static final String KEY_LEGACY_MIGRATED = "legacy_migrated";
+	private static final String KEY_LAST_STABLE_RELEASE = "last_stable_release_tag";
+	private static final String KEY_LAST_PRERELEASE = "last_prerelease_tag";
+	private static final String KEY_IGNORE_PRERELEASES = "ignore_prereleases";
+	private static final String KEY_LAST_BLOG_ID = "last_blog_id";
+
+	private static final int COLOR_CARD_BG = 0xFF242429;
+	private static final int COLOR_GREEN = 0xFF43AD6A;
+	private static final int COLOR_PURPLE = 0xFF7E57C2;
+	private static final int COLOR_PURPLE_TEXT = 0xFFB39DDB;
+
 	private static final Set<String> ALLOWED_EXTERNAL_HOSTS = new HashSet<>(Arrays.asList(
 			"github.com", "api.github.com", "objects.githubusercontent.com",
 			"stockfishchess.org", "www.stockfishchess.org", "official-stockfish.github.io",
 			"discord.gg", "bsky.app", "x.com", "play.google.com", "f-droid.org"));
 
 	private final ExecutorService executor = Executors.newFixedThreadPool(2);
+	private final Deque<InAppNotification> notificationQueue = new ArrayDeque<>();
+	private Dialog activeDialog;
+	private boolean isDestroying = false;
 
 	private ProgressBar progressReleases;
 	private TextView txtReleasesError;
@@ -49,6 +73,36 @@ public class MainActivity extends Activity {
 	private Button btnRetryBlog;
 	private Button btnRefreshBlog;
 	private LinearLayout containerBlog;
+
+	private enum NotificationType {
+		GREEN,
+		PURPLE
+	}
+
+	private static class InAppNotification {
+		final NotificationType type;
+		final String title;
+		final String message;
+		final String primaryLabel;
+		final Runnable onPrimary;
+		final String secondaryLabel;
+		final Runnable onSecondary;
+		final Runnable onCancel;
+
+		InAppNotification(NotificationType type, String title, String message,
+						  String primaryLabel, Runnable onPrimary,
+						  String secondaryLabel, Runnable onSecondary,
+						  Runnable onCancel) {
+			this.type = type;
+			this.title = title;
+			this.message = message;
+			this.primaryLabel = primaryLabel;
+			this.onPrimary = onPrimary;
+			this.secondaryLabel = secondaryLabel;
+			this.onSecondary = onSecondary;
+			this.onCancel = onCancel;
+		}
+	}
 
 	@Override
 	public void onCreate(Bundle savedInstanceState) {
@@ -81,13 +135,6 @@ public class MainActivity extends Activity {
 		btnRetryBlog = findViewById(R.id.btnRetryBlog);
 		btnRefreshBlog = findViewById(R.id.btnRefreshBlog);
 		containerBlog = findViewById(R.id.containerBlog);
-
-		// Request POST_NOTIFICATIONS permission on Android 13+
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-			if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-				requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 101);
-			}
-		}
 
 		btnChessis.setOnClickListener(new View.OnClickListener() {
 			@Override
@@ -180,6 +227,8 @@ public class MainActivity extends Activity {
 			}
 		});
 
+		maybeShowWelcomeNotification();
+
 		// Start async loading tasks
 		startFetchReleases();
 		startFetchBlog();
@@ -187,6 +236,15 @@ public class MainActivity extends Activity {
 
 	@Override
 	protected void onDestroy() {
+		isDestroying = true;
+		notificationQueue.clear();
+		if (activeDialog != null) {
+			activeDialog.setOnDismissListener(null);
+			if (activeDialog.isShowing()) {
+				activeDialog.dismiss();
+			}
+			activeDialog = null;
+		}
 		super.onDestroy();
 		executor.shutdown();
 	}
@@ -201,6 +259,16 @@ public class MainActivity extends Activity {
 		}
 		Intent intent = new Intent(Intent.ACTION_VIEW, uri);
 		startActivity(intent);
+	}
+
+	private String resolveBlogLink(String link) {
+		if (link == null) {
+			return "";
+		}
+		if (link.startsWith("/")) {
+			return "https://stockfishchess.org" + link;
+		}
+		return link;
 	}
 
 	private int dpToPx(int dp) {
@@ -226,6 +294,9 @@ public class MainActivity extends Activity {
 					runOnUiThread(new Runnable() {
 						@Override
 						public void run() {
+							if (isFinishing() || isDestroyed()) {
+								return;
+							}
 							progressReleases.setVisibility(View.GONE);
 							if (btnRefreshReleases != null) {
 								btnRefreshReleases.setEnabled(true);
@@ -237,7 +308,7 @@ public class MainActivity extends Activity {
 								for (ReleaseItem item : releases) {
 									containerReleases.addView(createReleaseView(item));
 								}
-								checkNewReleaseNotification(releases);
+								checkNewReleaseNotifications(releases);
 							}
 						}
 					});
@@ -246,6 +317,9 @@ public class MainActivity extends Activity {
 					runOnUiThread(new Runnable() {
 						@Override
 						public void run() {
+							if (isFinishing() || isDestroyed()) {
+								return;
+							}
 							progressReleases.setVisibility(View.GONE);
 							if (btnRefreshReleases != null) {
 								btnRefreshReleases.setEnabled(true);
@@ -278,6 +352,9 @@ public class MainActivity extends Activity {
 					runOnUiThread(new Runnable() {
 						@Override
 						public void run() {
+							if (isFinishing() || isDestroyed()) {
+								return;
+							}
 							progressBlog.setVisibility(View.GONE);
 							if (btnRefreshBlog != null) {
 								btnRefreshBlog.setEnabled(true);
@@ -287,6 +364,7 @@ public class MainActivity extends Activity {
 								btnRetryBlog.setVisibility(View.VISIBLE);
 							} else {
 								containerBlog.addView(createBlogView(blogItems.get(0)));
+								checkNewBlogNotification(blogItems);
 							}
 						}
 					});
@@ -295,6 +373,9 @@ public class MainActivity extends Activity {
 					runOnUiThread(new Runnable() {
 						@Override
 						public void run() {
+							if (isFinishing() || isDestroyed()) {
+								return;
+							}
 							progressBlog.setVisibility(View.GONE);
 							if (btnRefreshBlog != null) {
 								btnRefreshBlog.setEnabled(true);
@@ -550,11 +631,7 @@ public class MainActivity extends Activity {
 		btnRead.setOnClickListener(new View.OnClickListener() {
 			@Override
 			public void onClick(View v) {
-				String fullLink = item.link;
-				if (fullLink.startsWith("/")) {
-					fullLink = "https://stockfishchess.org" + fullLink;
-				}
-				openUrl(fullLink);
+				openUrl(resolveBlogLink(item.link));
 			}
 		});
 		card.addView(btnRead);
@@ -562,74 +639,346 @@ public class MainActivity extends Activity {
 		return card;
 	}
 
-	private void createNotificationChannel() {
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-			CharSequence name = "Stockfish Releases";
-			String description = "Notifications for new Stockfish releases and pre-releases";
-			int importance = NotificationManager.IMPORTANCE_DEFAULT;
-			NotificationChannel channel = new NotificationChannel(CHANNEL_ID, name, importance);
-			channel.setDescription(description);
-			NotificationManager notificationManager = getSystemService(NotificationManager.class);
-			if (notificationManager != null) {
-				notificationManager.createNotificationChannel(channel);
+	private void enqueueNotification(InAppNotification notification) {
+		notificationQueue.addLast(notification);
+		showNextNotification();
+	}
+
+	private void enqueueNotificationFirst(InAppNotification notification) {
+		notificationQueue.addFirst(notification);
+		showNextNotification();
+	}
+
+	private void showNextNotification() {
+		if (isDestroying || isFinishing() || isDestroyed() || activeDialog != null || notificationQueue.isEmpty()) {
+			return;
+		}
+
+		final InAppNotification notification = notificationQueue.pollFirst();
+		if (notification == null) {
+			return;
+		}
+
+		final Dialog dialog = new Dialog(this);
+		dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+		dialog.setContentView(R.layout.dialog_notification);
+		dialog.setCancelable(true);
+		dialog.setCanceledOnTouchOutside(true);
+
+		Window window = dialog.getWindow();
+		if (window != null) {
+			window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+			window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+			WindowManager.LayoutParams params = window.getAttributes();
+			params.dimAmount = 0.65f;
+			params.gravity = Gravity.CENTER;
+			int screenWidth = getResources().getDisplayMetrics().widthPixels;
+			params.width = Math.min(Math.round(screenWidth * 0.9f), dpToPx(380));
+			params.height = WindowManager.LayoutParams.WRAP_CONTENT;
+			window.setAttributes(params);
+		}
+
+		boolean isPurple = notification.type == NotificationType.PURPLE;
+		int accentColor = isPurple ? COLOR_PURPLE : COLOR_GREEN;
+		int titleColor = isPurple ? COLOR_PURPLE_TEXT : COLOR_GREEN;
+		int primaryButtonBg = isPurple ? R.drawable.button_purple : R.drawable.button_primary;
+		float outerRadius = dpToPx(16);
+		int sideStroke = dpToPx(2);
+		int topBarHeight = dpToPx(6);
+		float innerTopRadius = dpToPx(10);
+		float innerBottomRadius = dpToPx(14);
+
+		GradientDrawable outerBg = new GradientDrawable();
+		outerBg.setShape(GradientDrawable.RECTANGLE);
+		outerBg.setColor(accentColor);
+		outerBg.setCornerRadius(outerRadius);
+
+		GradientDrawable innerBg = new GradientDrawable();
+		innerBg.setShape(GradientDrawable.RECTANGLE);
+		innerBg.setColor(COLOR_CARD_BG);
+		innerBg.setCornerRadii(new float[]{
+				innerTopRadius, innerTopRadius,
+				innerTopRadius, innerTopRadius,
+				innerBottomRadius, innerBottomRadius,
+				innerBottomRadius, innerBottomRadius
+		});
+
+		LayerDrawable cardBg = new LayerDrawable(new Drawable[]{outerBg, innerBg});
+		cardBg.setLayerInset(1, sideStroke, topBarHeight, sideStroke, sideStroke);
+
+		View card = dialog.findViewById(R.id.notificationCard);
+		card.setBackground(cardBg);
+
+		TextView txtTitle = dialog.findViewById(R.id.txtNotificationTitle);
+		txtTitle.setText(notification.title);
+		txtTitle.setTextColor(titleColor);
+
+		TextView txtMessage = dialog.findViewById(R.id.txtNotificationMessage);
+		txtMessage.setText(notification.message);
+
+		final boolean[] buttonHandled = {false};
+
+		Button btnPrimary = dialog.findViewById(R.id.btnNotificationPrimary);
+		btnPrimary.setText(notification.primaryLabel);
+		btnPrimary.setBackgroundResource(primaryButtonBg);
+		btnPrimary.setOnClickListener(new View.OnClickListener() {
+			@Override
+			public void onClick(View v) {
+				buttonHandled[0] = true;
+				if (notification.onPrimary != null) {
+					notification.onPrimary.run();
+				}
+				dialog.dismiss();
 			}
+		});
+
+		Button btnSecondary = dialog.findViewById(R.id.btnNotificationSecondary);
+		if (notification.secondaryLabel != null) {
+			btnSecondary.setVisibility(View.VISIBLE);
+			btnSecondary.setText(notification.secondaryLabel);
+			btnSecondary.setOnClickListener(new View.OnClickListener() {
+				@Override
+				public void onClick(View v) {
+					buttonHandled[0] = true;
+					if (notification.onSecondary != null) {
+						notification.onSecondary.run();
+					}
+					dialog.dismiss();
+				}
+			});
+		} else {
+			btnSecondary.setVisibility(View.GONE);
 		}
+
+		dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+			@Override
+			public void onDismiss(DialogInterface d) {
+				activeDialog = null;
+				if (!buttonHandled[0] && notification.onCancel != null) {
+					notification.onCancel.run();
+				}
+				if (!isDestroying) {
+					showNextNotification();
+				}
+			}
+		});
+
+		activeDialog = dialog;
+		dialog.show();
 	}
 
-	private void showNotification(String title, String message, String url) {
-		createNotificationChannel();
-
-		Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-		PendingIntent pendingIntent;
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-			pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-		} else {
-			pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT);
+	private void maybeShowWelcomeNotification() {
+		final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+		if (prefs.getBoolean(KEY_WELCOME_SHOWN, false)) {
+			return;
+		}
+		// Existing users upgrading from the previous notification system should not see the first-install prompt.
+		if (prefs.contains(KEY_LEGACY_LAST_RELEASE)) {
+			prefs.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply();
+			return;
 		}
 
-		android.app.Notification.Builder builder;
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-			builder = new android.app.Notification.Builder(this, CHANNEL_ID);
-		} else {
-			builder = new android.app.Notification.Builder(this);
-		}
+		final Runnable markWelcomeShown = new Runnable() {
+			@Override
+			public void run() {
+				prefs.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply();
+			}
+		};
 
-		builder.setSmallIcon(R.drawable.ic_launcher)
-				.setContentTitle(title)
-				.setContentText(message)
-				.setAutoCancel(true)
-				.setContentIntent(pendingIntent);
-
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
-			builder.setStyle(new android.app.Notification.BigTextStyle().bigText(message));
-		}
-
-		NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-		if (notificationManager != null) {
-			notificationManager.notify(43, builder.build());
-		}
+		enqueueNotification(new InAppNotification(
+				NotificationType.GREEN,
+				"Stockfish installed!",
+				"Download a compatible app to use it.",
+				"Got it",
+				markWelcomeShown,
+				null,
+				null,
+				markWelcomeShown
+		));
 	}
 
-	private void checkNewReleaseNotification(List<ReleaseItem> releases) {
+	private void enqueueStableReleaseNotification(final ReleaseItem release) {
+		enqueueNotification(new InAppNotification(
+				NotificationType.GREEN,
+				"New Stockfish Release",
+				"New version available: " + release.name,
+				"Download",
+				new Runnable() {
+					@Override
+					public void run() {
+						openUrl(release.htmlUrl);
+					}
+				},
+				"Dismiss",
+				null,
+				null
+		));
+	}
+
+	private void enqueuePrereleaseNotification(final ReleaseItem release) {
+		enqueueNotification(new InAppNotification(
+				NotificationType.PURPLE,
+				"New Pre-release",
+				"A new Stockfish pre-release is available: " + release.name,
+				"Download",
+				new Runnable() {
+					@Override
+					public void run() {
+						openUrl(release.htmlUrl);
+					}
+				},
+				"Ignore",
+				new Runnable() {
+					@Override
+					public void run() {
+						enqueueIgnorePrereleasesPrompt();
+					}
+				},
+				null
+		));
+	}
+
+	private void enqueueIgnorePrereleasesPrompt() {
+		final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+		enqueueNotificationFirst(new InAppNotification(
+				NotificationType.PURPLE,
+				"Ignore Pre-releases?",
+				"Would you like to always ignore notifications for Stockfish pre-releases?",
+				"Always Ignore",
+				new Runnable() {
+					@Override
+					public void run() {
+						prefs.edit().putBoolean(KEY_IGNORE_PRERELEASES, true).apply();
+					}
+				},
+				"Just This One",
+				null,
+				null
+		));
+	}
+
+	private void enqueueBlogNotification(final BlogItem post) {
+		enqueueNotification(new InAppNotification(
+				NotificationType.GREEN,
+				"New Blog Post",
+				post.title,
+				"Read",
+				new Runnable() {
+					@Override
+					public void run() {
+						openUrl(resolveBlogLink(post.link));
+					}
+				},
+				"Dismiss",
+				null,
+				null
+		));
+	}
+
+	private void checkNewReleaseNotifications(List<ReleaseItem> releases) {
 		if (releases == null || releases.isEmpty()) {
 			return;
 		}
-		ReleaseItem latest = releases.get(0);
-		String latestTag = latest.name;
-		if (latestTag == null || latestTag.isEmpty()) {
+
+		ReleaseItem latestOverall = releases.get(0);
+		ReleaseItem latestStable = null;
+		ReleaseItem latestPrerelease = null;
+		for (ReleaseItem item : releases) {
+			if (item.name == null || item.name.isEmpty()) {
+				continue;
+			}
+			if (item.prerelease) {
+				if (latestPrerelease == null) {
+					latestPrerelease = item;
+				}
+			} else {
+				if (latestStable == null) {
+					latestStable = item;
+				}
+			}
+		}
+
+		SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+		String storedStable = prefs.getString(KEY_LAST_STABLE_RELEASE, null);
+		String storedPrerelease = prefs.getString(KEY_LAST_PRERELEASE, null);
+		String legacyTag = prefs.getString(KEY_LEGACY_LAST_RELEASE, null);
+		boolean legacyMigrated = prefs.getBoolean(KEY_LEGACY_MIGRATED, false);
+		boolean ignorePrereleases = prefs.getBoolean(KEY_IGNORE_PRERELEASES, false);
+
+		// First-ever launch: seed baselines silently so the user only sees the welcome notification.
+		if (storedStable == null && storedPrerelease == null && !legacyMigrated && legacyTag == null) {
+			SharedPreferences.Editor editor = prefs.edit();
+			if (latestStable != null) {
+				editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
+			}
+			if (latestPrerelease != null) {
+				editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
+			}
+			editor.putBoolean(KEY_LEGACY_MIGRATED, true);
+			editor.apply();
 			return;
 		}
 
-		SharedPreferences prefs = getSharedPreferences("stockfish_prefs", MODE_PRIVATE);
-		String storedTag = prefs.getString("last_release_tag", null);
+		// One-time migration from the legacy single-key preference.
+		if (!legacyMigrated && legacyTag != null) {
+			SharedPreferences.Editor editor = prefs.edit();
+			if (latestStable != null) {
+				editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
+			}
+			if (latestPrerelease != null) {
+				editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
+			}
+			editor.putBoolean(KEY_LEGACY_MIGRATED, true);
+			editor.apply();
 
-		// Only notify if a tag was already stored previously and is different
-		if (storedTag != null && !storedTag.equals(latestTag)) {
-			String msg = "New version available: " + latestTag;
-			showNotification("Stockfish Chess Engine Update", msg, latest.htmlUrl);
+			if (latestOverall.name != null && !latestOverall.name.isEmpty()
+					&& !legacyTag.equals(latestOverall.name)) {
+				if (latestOverall.prerelease) {
+					if (!ignorePrereleases) {
+						enqueuePrereleaseNotification(latestOverall);
+					}
+				} else {
+					enqueueStableReleaseNotification(latestOverall);
+				}
+			}
+			return;
 		}
 
-		// Store the latest tag to prevent repeating notifications
-		prefs.edit().putString("last_release_tag", latestTag).apply();
+		// Steady state: track stable and pre-release versions independently.
+		boolean notifiedStable = false;
+		if (latestStable != null && !latestStable.name.equals(storedStable)) {
+			if (storedStable != null || latestStable == latestOverall) {
+				enqueueStableReleaseNotification(latestStable);
+				notifiedStable = true;
+			}
+			prefs.edit().putString(KEY_LAST_STABLE_RELEASE, latestStable.name).apply();
+		}
+
+		if (latestPrerelease != null && !latestPrerelease.name.equals(storedPrerelease)) {
+			boolean isTopRelease = latestPrerelease == latestOverall;
+			if (!ignorePrereleases && (!notifiedStable || isTopRelease)
+					&& (storedPrerelease != null || isTopRelease)) {
+				enqueuePrereleaseNotification(latestPrerelease);
+			}
+			prefs.edit().putString(KEY_LAST_PRERELEASE, latestPrerelease.name).apply();
+		}
+	}
+
+	private void checkNewBlogNotification(List<BlogItem> blogItems) {
+		if (blogItems == null || blogItems.isEmpty()) {
+			return;
+		}
+		BlogItem latest = blogItems.get(0);
+		String latestId = (latest.link != null && !latest.link.isEmpty()) ? latest.link : latest.title;
+		if (latestId == null || latestId.isEmpty()) {
+			return;
+		}
+
+		SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+		String storedId = prefs.getString(KEY_LAST_BLOG_ID, null);
+		if (storedId != null && !storedId.equals(latestId)) {
+			enqueueBlogNotification(latest);
+		}
+		prefs.edit().putString(KEY_LAST_BLOG_ID, latestId).apply();
 	}
 }
