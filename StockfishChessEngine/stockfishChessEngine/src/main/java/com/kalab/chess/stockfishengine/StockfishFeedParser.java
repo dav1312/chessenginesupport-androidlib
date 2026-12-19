@@ -6,10 +6,9 @@ import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserFactory;
 
-import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.StringReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -19,12 +18,15 @@ import java.util.List;
 public class StockfishFeedParser {
 
     private static final String TAG = "StockfishFeedParser";
+    private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
     public static String fetchUrl(String urlString) throws IOException {
         HttpURLConnection conn = null;
-        BufferedReader reader = null;
         try {
             URL url = new URL(urlString);
+            if (!"https".equalsIgnoreCase(url.getProtocol())) {
+                throw new IOException("Only HTTPS URLs are allowed");
+            }
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(10000);
@@ -32,24 +34,31 @@ public class StockfishFeedParser {
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android; StockfishChessEngineApp)");
 
             int responseCode = conn.getResponseCode();
-            if (responseCode == HttpURLConnection.HTTP_OK) {
-                InputStream in = conn.getInputStream();
-                reader = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line).append("\n");
-                }
-                return sb.toString();
-            } else {
+            if (responseCode != HttpURLConnection.HTTP_OK) {
                 throw new IOException("HTTP code " + responseCode);
             }
-        } finally {
-            if (reader != null) {
-                try {
-                    reader.close();
-                } catch (IOException ignored) {}
+            if (!"https".equalsIgnoreCase(conn.getURL().getProtocol())) {
+                throw new IOException("Redirected to a non-HTTPS URL");
             }
+            if (conn.getContentLength() > MAX_RESPONSE_BYTES) {
+                throw new IOException("Response too large");
+            }
+
+            try (InputStream in = conn.getInputStream()) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int total = 0;
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    total += read;
+                    if (total > MAX_RESPONSE_BYTES) {
+                        throw new IOException("Response too large");
+                    }
+                    output.write(buffer, 0, read);
+                }
+                return output.toString("UTF-8");
+            }
+        } finally {
             if (conn != null) {
                 conn.disconnect();
             }
