@@ -4,6 +4,10 @@ This Android library offers a **standardized way** for app developers to
 
 - **use provided chess engines in other chess apps**
 
+The Stockfish example app now targets **ARM64 only**. The current engine binary
+is injected by the Stockfish CI workflow from the ARM64 build artifact; this
+repository intentionally does not ship prebuilt engine binaries.
+
 
 # Engine authors: how to provide a chess engine using this library #
 
