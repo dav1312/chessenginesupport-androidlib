@@ -29,3 +29,9 @@ for (ChessEngine engine : engines) {
 }
 ```
 > you can directly execute the engine from the engine path
+
+# Licensing #
+
+The wrapper/library source is Apache 2.0 (see LICENSE). The Stockfish binary
+injected by CI is GPL-3.0; see NOTICE for the license split and source
+provenance, and licenses/GPL-3.0.txt for the full license text.

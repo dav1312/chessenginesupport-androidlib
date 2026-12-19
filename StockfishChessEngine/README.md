@@ -53,3 +53,9 @@ public class YourEngineProvider extends ChessEngineProvider {
   * add the file enginelist.xml to your project under res/xml/ (see example enginelist.xml of this project)
   * make sure your engine looks like a library, e.g. name your engine executable libXXX.so where XXX is the name of your engine
   * put the ARM64 engine binary under src/main/jniLibs/arm64-v8a/libstockfish.so, or let CI inject it before building
+
+# Licensing #
+
+The wrapper/library source is Apache 2.0 (see ../LICENSE). The Stockfish
+binary injected by CI is GPL-3.0; see ../NOTICE and
+../licenses/GPL-3.0.txt.
