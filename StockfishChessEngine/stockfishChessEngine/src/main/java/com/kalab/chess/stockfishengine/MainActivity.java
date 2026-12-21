@@ -623,6 +623,17 @@ public class MainActivity extends Activity {
 		showNextNotification();
 	}
 
+	private void enqueueUrlNotification(NotificationType type, String title, String message,
+										String primaryLabel, String url,
+										String secondaryLabel, Runnable onSecondary) {
+		enqueueNotification(new InAppNotification(
+				type, title, message,
+				primaryLabel, () -> openUrl(url),
+				secondaryLabel, onSecondary,
+				null
+		));
+	}
+
 	private void showNextNotification() {
 		if (isActivityGone() || activeDialog != null || notificationQueue.isEmpty()) {
 			return;
@@ -757,30 +768,16 @@ public class MainActivity extends Activity {
 		));
 	}
 
-	private void enqueueStableReleaseNotification(final ReleaseItem release) {
-		enqueueNotification(new InAppNotification(
-				NotificationType.GREEN,
-				"New Stockfish Release",
+	private void enqueueStableReleaseNotification(ReleaseItem release) {
+		enqueueUrlNotification(NotificationType.GREEN, "New Stockfish Release",
 				"New version available: " + release.name,
-				"Download",
-				() -> openUrl(release.htmlUrl),
-				"Dismiss",
-				null,
-				null
-		));
+				"Download", release.htmlUrl, "Dismiss", null);
 	}
 
-	private void enqueuePrereleaseNotification(final ReleaseItem release) {
-		enqueueNotification(new InAppNotification(
-				NotificationType.PURPLE,
-				"New Pre-release",
+	private void enqueuePrereleaseNotification(ReleaseItem release) {
+		enqueueUrlNotification(NotificationType.PURPLE, "New Pre-release",
 				"A new Stockfish pre-release is available: " + release.name,
-				"Download",
-				() -> openUrl(release.htmlUrl),
-				"Ignore",
-				this::enqueueIgnorePrereleasesPrompt,
-				null
-		));
+				"Download", release.htmlUrl, "Ignore", this::enqueueIgnorePrereleasesPrompt);
 	}
 
 	private void enqueueIgnorePrereleasesPrompt() {
@@ -797,17 +794,15 @@ public class MainActivity extends Activity {
 		));
 	}
 
-	private void enqueueBlogNotification(final BlogItem post) {
-		enqueueNotification(new InAppNotification(
-				NotificationType.GREEN,
-				"New Blog Post",
-				post.title,
-				"Read",
-				() -> openUrl(resolveBlogLink(post.link)),
-				"Dismiss",
-				null,
-				null
-		));
+	private void seedReleaseBaselines(SharedPreferences prefs, ReleaseItem latestStable, ReleaseItem latestPrerelease) {
+		SharedPreferences.Editor editor = prefs.edit();
+		if (latestStable != null) {
+			editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
+		}
+		if (latestPrerelease != null) {
+			editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
+		}
+		editor.putBoolean(KEY_LEGACY_MIGRATED, true).apply();
 	}
 
 	private void checkNewReleaseNotifications(List<ReleaseItem> releases) {
@@ -842,29 +837,13 @@ public class MainActivity extends Activity {
 
 		// First-ever launch: seed baselines silently so the user only sees the welcome notification.
 		if (storedStable == null && storedPrerelease == null && !legacyMigrated && legacyTag == null) {
-			SharedPreferences.Editor editor = prefs.edit();
-			if (latestStable != null) {
-				editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
-			}
-			if (latestPrerelease != null) {
-				editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
-			}
-			editor.putBoolean(KEY_LEGACY_MIGRATED, true);
-			editor.apply();
+			seedReleaseBaselines(prefs, latestStable, latestPrerelease);
 			return;
 		}
 
 		// One-time migration from the legacy single-key preference.
 		if (!legacyMigrated && legacyTag != null) {
-			SharedPreferences.Editor editor = prefs.edit();
-			if (latestStable != null) {
-				editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
-			}
-			if (latestPrerelease != null) {
-				editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
-			}
-			editor.putBoolean(KEY_LEGACY_MIGRATED, true);
-			editor.apply();
+			seedReleaseBaselines(prefs, latestStable, latestPrerelease);
 
 			if (latestOverall.name != null && !latestOverall.name.isEmpty()
 					&& !legacyTag.equals(latestOverall.name)) {
@@ -880,13 +859,16 @@ public class MainActivity extends Activity {
 		}
 
 		// Steady state: track stable and pre-release versions independently.
+		SharedPreferences.Editor editor = prefs.edit();
+		boolean hasUpdates = false;
 		boolean notifiedStable = false;
 		if (latestStable != null && !latestStable.name.equals(storedStable)) {
 			if (storedStable != null || latestStable == latestOverall) {
 				enqueueStableReleaseNotification(latestStable);
 				notifiedStable = true;
 			}
-			prefs.edit().putString(KEY_LAST_STABLE_RELEASE, latestStable.name).apply();
+			editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
+			hasUpdates = true;
 		}
 
 		if (latestPrerelease != null && !latestPrerelease.name.equals(storedPrerelease)) {
@@ -895,7 +877,12 @@ public class MainActivity extends Activity {
 					&& (storedPrerelease != null || isTopRelease)) {
 				enqueuePrereleaseNotification(latestPrerelease);
 			}
-			prefs.edit().putString(KEY_LAST_PRERELEASE, latestPrerelease.name).apply();
+			editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
+			hasUpdates = true;
+		}
+
+		if (hasUpdates) {
+			editor.apply();
 		}
 	}
 
@@ -912,7 +899,8 @@ public class MainActivity extends Activity {
 		SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 		String storedId = prefs.getString(KEY_LAST_BLOG_ID, null);
 		if (storedId != null && !storedId.equals(latestId)) {
-			enqueueBlogNotification(latest);
+			enqueueUrlNotification(NotificationType.GREEN, "New Blog Post", latest.title,
+					"Read", resolveBlogLink(latest.link), "Dismiss", null);
 		}
 		prefs.edit().putString(KEY_LAST_BLOG_ID, latestId).apply();
 	}
