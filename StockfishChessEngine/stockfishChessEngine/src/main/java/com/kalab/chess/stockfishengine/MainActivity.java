@@ -38,27 +38,28 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
-	private static final String PREFS_NAME = "stockfish_prefs";
-	private static final String KEY_WELCOME_SHOWN = "welcome_shown";
-	private static final String KEY_LEGACY_LAST_RELEASE = "last_release_tag";
-	private static final String KEY_LEGACY_MIGRATED = "legacy_migrated";
-	private static final String KEY_LAST_STABLE_RELEASE = "last_stable_release_tag";
-	private static final String KEY_LAST_PRERELEASE = "last_prerelease_tag";
-	private static final String KEY_IGNORE_PRERELEASES = "ignore_prereleases";
-	private static final String KEY_LAST_BLOG_ID = "last_blog_id";
+	static final String PREFS_NAME = "stockfish_prefs";
+	static final String KEY_WELCOME_SHOWN = "welcome_shown";
+	static final String KEY_LEGACY_LAST_RELEASE = "last_release_tag";
+	static final String KEY_LEGACY_MIGRATED = "legacy_migrated";
+	static final String KEY_LAST_STABLE_RELEASE = "last_stable_release_tag";
+	static final String KEY_LAST_PRERELEASE = "last_prerelease_tag";
+	static final String KEY_IGNORE_PRERELEASES = "ignore_prereleases";
+	static final String KEY_LAST_BLOG_ID = "last_blog_id";
 
 	private static final int COLOR_CARD_BG = 0xFF242429;
 	private static final int COLOR_GREEN = 0xFF43AD6A;
 	private static final int COLOR_PURPLE = 0xFF7E57C2;
 	private static final int COLOR_PURPLE_TEXT = 0xFFB39DDB;
 
-	private static final Set<String> ALLOWED_EXTERNAL_HOSTS = new HashSet<>(Arrays.asList(
+	static final Set<String> ALLOWED_EXTERNAL_HOSTS = new HashSet<>(Arrays.asList(
 			"github.com", "api.github.com", "objects.githubusercontent.com",
 			"stockfishchess.org", "www.stockfishchess.org", "official-stockfish.github.io",
 			"discord.gg", "bsky.app", "x.com", "play.google.com", "f-droid.org"));
 
 	private final ExecutorService executor = Executors.newFixedThreadPool(2);
 	private final Deque<InAppNotification> notificationQueue = new ArrayDeque<>();
+	private final DevModeTools devModeTools = new DevModeTools();
 	private Dialog activeDialog;
 	private boolean isDestroying = false;
 
@@ -74,12 +75,12 @@ public class MainActivity extends Activity {
 	private Button btnRefreshBlog;
 	private LinearLayout containerBlog;
 
-	private enum NotificationType {
+	enum NotificationType {
 		GREEN,
 		PURPLE
 	}
 
-	private static class InAppNotification {
+	static class InAppNotification {
 		final NotificationType type;
 		final String title;
 		final String message;
@@ -232,11 +233,14 @@ public class MainActivity extends Activity {
 		// Start async loading tasks
 		startFetchReleases();
 		startFetchBlog();
+
+		devModeTools.attach(this);
 	}
 
 	@Override
 	protected void onDestroy() {
 		isDestroying = true;
+		devModeTools.detach();
 		notificationQueue.clear();
 		if (activeDialog != null) {
 			activeDialog.setOnDismissListener(null);
@@ -249,19 +253,29 @@ public class MainActivity extends Activity {
 		executor.shutdown();
 	}
 
-	private void openUrl(String url) {
-		Uri uri = Uri.parse(url);
+	boolean isAllowedExternalUrl(String url) {
+		if (url == null || url.trim().isEmpty()) {
+			return false;
+		}
+		Uri uri = Uri.parse(url.trim());
 		String scheme = uri.getScheme();
 		String host = uri.getHost();
-		if (!"https".equalsIgnoreCase(scheme) || host == null || !ALLOWED_EXTERNAL_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
+		return "https".equalsIgnoreCase(scheme)
+				&& host != null
+				&& ALLOWED_EXTERNAL_HOSTS.contains(host.toLowerCase(Locale.ROOT));
+	}
+
+	void openUrl(String url) {
+		if (!isAllowedExternalUrl(url)) {
 			Log.w("MainActivity", "Blocked external URL: scheme or host not allowed");
 			return;
 		}
+		Uri uri = Uri.parse(url.trim());
 		Intent intent = new Intent(Intent.ACTION_VIEW, uri);
 		startActivity(intent);
 	}
 
-	private String resolveBlogLink(String link) {
+	String resolveBlogLink(String link) {
 		if (link == null) {
 			return "";
 		}
@@ -271,7 +285,7 @@ public class MainActivity extends Activity {
 		return link;
 	}
 
-	private int dpToPx(int dp) {
+	int dpToPx(int dp) {
 		float density = getResources().getDisplayMetrics().density;
 		return Math.round(dp * density);
 	}
@@ -643,12 +657,26 @@ public class MainActivity extends Activity {
 		return card;
 	}
 
-	private void enqueueNotification(InAppNotification notification) {
+	void previewReleaseCard(ReleaseItem item) {
+		progressReleases.setVisibility(View.GONE);
+		txtReleasesError.setVisibility(View.GONE);
+		btnRetryReleases.setVisibility(View.GONE);
+		containerReleases.addView(createReleaseView(item), 0);
+	}
+
+	void previewBlogCard(BlogItem item) {
+		progressBlog.setVisibility(View.GONE);
+		txtBlogError.setVisibility(View.GONE);
+		btnRetryBlog.setVisibility(View.GONE);
+		containerBlog.addView(createBlogView(item), 0);
+	}
+
+	void enqueueNotification(InAppNotification notification) {
 		notificationQueue.addLast(notification);
 		showNextNotification();
 	}
 
-	private void enqueueNotificationFirst(InAppNotification notification) {
+	void enqueueNotificationFirst(InAppNotification notification) {
 		notificationQueue.addFirst(notification);
 		showNextNotification();
 	}
@@ -771,7 +799,7 @@ public class MainActivity extends Activity {
 		dialog.show();
 	}
 
-	private void maybeShowWelcomeNotification() {
+	void maybeShowWelcomeNotification() {
 		final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 		if (prefs.getBoolean(KEY_WELCOME_SHOWN, false)) {
 			return;
@@ -801,7 +829,7 @@ public class MainActivity extends Activity {
 		));
 	}
 
-	private void enqueueStableReleaseNotification(final ReleaseItem release) {
+	void enqueueStableReleaseNotification(final ReleaseItem release) {
 		enqueueNotification(new InAppNotification(
 				NotificationType.GREEN,
 				"New Stockfish Release",
@@ -819,7 +847,7 @@ public class MainActivity extends Activity {
 		));
 	}
 
-	private void enqueuePrereleaseNotification(final ReleaseItem release) {
+	void enqueuePrereleaseNotification(final ReleaseItem release) {
 		enqueueNotification(new InAppNotification(
 				NotificationType.PURPLE,
 				"New Pre-release",
@@ -842,7 +870,7 @@ public class MainActivity extends Activity {
 		));
 	}
 
-	private void enqueueIgnorePrereleasesPrompt() {
+	void enqueueIgnorePrereleasesPrompt() {
 		final SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 		enqueueNotificationFirst(new InAppNotification(
 				NotificationType.PURPLE,
@@ -861,7 +889,7 @@ public class MainActivity extends Activity {
 		));
 	}
 
-	private void enqueueBlogNotification(final BlogItem post) {
+	void enqueueBlogNotification(final BlogItem post) {
 		enqueueNotification(new InAppNotification(
 				NotificationType.GREEN,
 				"New Blog Post",

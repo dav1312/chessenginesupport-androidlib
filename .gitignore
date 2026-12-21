@@ -15,6 +15,7 @@
 **/captures
 **/build
 **/release
+!StockfishChessEngine/stockfishChessEngine/src/release/
 StockfishChessEngine/stockfishChessEngine/src/main/jniLibs/
 StockfishChessEngine/stockfishChessEngine/src/main/assets/stockfish-source/*
 !StockfishChessEngine/stockfishChessEngine/src/main/assets/stockfish-source/README.md

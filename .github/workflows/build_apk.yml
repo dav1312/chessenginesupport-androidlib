@@ -1,0 +1,105 @@
+name: Build Android APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      include_binary:
+        description: "Download and bundle the Stockfish 19 arm64-universal binary"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  build-apk:
+    name: Build Debug APK (with Dev Mode) & Verify Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Download and inject Stockfish binary (optional)
+        if: ${{ inputs.include_binary == true }}
+        run: |
+          set -euo pipefail
+          BINARY_URL="https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz"
+          WORKDIR="${RUNNER_TEMP}/stockfish-bin"
+          TARGET_DIR="StockfishChessEngine/stockfishChessEngine/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$WORKDIR" "$TARGET_DIR"
+          curl -fsSL "$BINARY_URL" -o "$WORKDIR/stockfish.tar.gz"
+          tar -xzf "$WORKDIR/stockfish.tar.gz" -C "$WORKDIR"
+          BINARY_PATH="$WORKDIR/stockfish/stockfish-android-arm64-universal"
+          if [ ! -f "$BINARY_PATH" ]; then
+            echo "::error::Expected binary not found at $BINARY_PATH"
+            find "$WORKDIR" -maxdepth 3
+            exit 1
+          fi
+          cp "$BINARY_PATH" "$TARGET_DIR/libstockfish.so"
+          chmod +x "$TARGET_DIR/libstockfish.so"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@1bcf9fb12cf4aa7d266a90ae39939e61372fe520 # v5.4.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Compute version metadata
+        id: version
+        run: |
+          set -euo pipefail
+          COMMIT_SHA=$(git rev-parse --short=8 HEAD)
+          COMMIT_DATE=$(git show -s --date=format:'%Y%m%d' --format=%cd HEAD)
+          VERSION_CODE=$(( $(git show -s --format=%ct HEAD) / 60 ))
+          VERSION_NAME="dev-${COMMIT_DATE}-${COMMIT_SHA}"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Debug and Release APKs
+        working-directory: StockfishChessEngine
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug assembleRelease \
+            -PversionName="$VERSION_NAME" \
+            -PversionCode="$VERSION_CODE"
+
+      - name: Prepare and verify Debug APK
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          INCLUDE_BINARY: ${{ inputs.include_binary == true }}
+        run: |
+          set -euo pipefail
+          APK_OUT="./stockfish-chess-engine-debug.apk"
+          cp "StockfishChessEngine/stockfishChessEngine/build/outputs/apk/debug/stockfishChessEngine-debug.apk" "$APK_OUT"
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose "$APK_OUT"
+          BADGING=$("${ANDROID_HOME}/build-tools/35.0.0/aapt2" dump badging "$APK_OUT")
+          echo "$BADGING" | grep -Fq "versionCode='${VERSION_CODE}'" || { echo "APK versionCode mismatch (expected ${VERSION_CODE})" >&2; exit 1; }
+          echo "$BADGING" | grep -Fq "versionName='${VERSION_NAME}'" || { echo "APK versionName mismatch (expected ${VERSION_NAME})" >&2; exit 1; }
+          "${ANDROID_HOME}/build-tools/35.0.0/aapt2" dump resources "$APK_OUT" | grep -q "xml/enginelist" || { echo "APK is missing xml/enginelist resource" >&2; exit 1; }
+          if [ "$INCLUDE_BINARY" = "true" ]; then
+            unzip -l "$APK_OUT" | grep -q "lib/arm64-v8a/libstockfish.so" || { echo "APK is missing lib/arm64-v8a/libstockfish.so" >&2; exit 1; }
+          fi
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: stockfish-chess-engine-debug.apk
+          path: ./stockfish-chess-engine-debug.apk
