@@ -120,11 +120,19 @@ public class ChessEngineResolver {
 										resolveInfo.activityInfo.applicationInfo);
 						int resId = resources.getIdentifier("enginelist",
 								"xml", packageName);
+						if (resId == 0) {
+							Log.w(TAG, "Missing xml/enginelist resource in " + packageName);
+							return result;
+						}
 						XmlResourceParser parser = resources.getXml(resId);
-						parseEngineListXml(parser, authority, result,
-								packageName);
-					} catch (NameNotFoundException e) {
-						Log.e(TAG, e.getLocalizedMessage(), e);
+						try {
+							parseEngineListXml(parser, authority, result,
+									packageName);
+						} finally {
+							parser.close();
+						}
+					} catch (NameNotFoundException | Resources.NotFoundException e) {
+						Log.e(TAG, "Failed to load enginelist XML for " + packageName, e);
 					}
 				}
 			}
@@ -137,46 +145,51 @@ public class ChessEngineResolver {
 		try {
 			int eventType = parser.getEventType();
 			while (eventType != XmlResourceParser.END_DOCUMENT) {
-				try {
-					if (eventType == XmlResourceParser.START_TAG) {
-						addEngine(result, parser, authority, packageName);
-					}
-					eventType = parser.next();
-				} catch (IOException e) {
-					Log.e(TAG, e.getLocalizedMessage(), e);
+				if (eventType == XmlResourceParser.START_TAG) {
+					addEngine(result, parser, authority, packageName);
 				}
+				eventType = parser.next();
 			}
-		} catch (XmlPullParserException e) {
-			Log.e(TAG, e.getLocalizedMessage(), e);
+		} catch (XmlPullParserException | IOException e) {
+			Log.e(TAG, "Failed to parse enginelist XML for " + packageName, e);
 		}
 	}
 
 	private void addEngine(List<ChessEngine> result, XmlResourceParser parser,
 						   String authority, String packageName) {
-		if (parser.getName().equalsIgnoreCase("engine")) {
-			String fileName = parser.getAttributeValue(null, "filename");
-			String title = parser.getAttributeValue(null, "name");
-			String targetSpecification = parser.getAttributeValue(null,
-					"target");
-			String[] targets = targetSpecification.split("\\|");
-			for (String cpuTarget : targets) {
-				if (target.equals(cpuTarget)) {
-					int versionCode = 0;
-					try {
-						versionCode = context.getPackageManager()
-								.getPackageInfo(packageName, 0).versionCode;
-					} catch (NameNotFoundException e) {
-						Log.e(TAG, e.getMessage());
+		if (!"engine".equalsIgnoreCase(parser.getName())) {
+			return;
+		}
+		String fileName = parser.getAttributeValue(null, "filename");
+		String targetSpecification = parser.getAttributeValue(null, "target");
+		if (fileName == null || fileName.isEmpty()
+				|| targetSpecification == null || targetSpecification.isEmpty()) {
+			Log.w(TAG, "Skipping engine entry with missing filename or target in " + packageName);
+			return;
+		}
+		String title = parser.getAttributeValue(null, "name");
+		String[] targets = targetSpecification.split("\\|");
+		for (String cpuTarget : targets) {
+			if (target.equals(cpuTarget)) {
+				int versionCode = 0;
+				try {
+					versionCode = context.getPackageManager()
+							.getPackageInfo(packageName, 0).versionCode;
+				} catch (NameNotFoundException e) {
+					Log.e(TAG, "Failed to read package info for " + packageName, e);
+				}
+				try {
+					ApplicationInfo app = context.getPackageManager().getApplicationInfo(packageName, 0);
+					if (app.nativeLibraryDir == null) {
+						Log.w(TAG, "Missing nativeLibraryDir for " + packageName);
+						return;
 					}
-					try {
-						ApplicationInfo app = context.getPackageManager().getApplicationInfo(packageName, 0);
-						String enginePath = new File(app.nativeLibraryDir, fileName).getAbsolutePath();
-						result.add(new ChessEngine(title, fileName, enginePath, authority,
-								packageName, versionCode, licenseCheckActivities
-								.get(packageName)));
-					} catch (NameNotFoundException e) {
-						Log.e(TAG, e.getLocalizedMessage(), e);
-					}
+					String enginePath = new File(app.nativeLibraryDir, fileName).getAbsolutePath();
+					result.add(new ChessEngine(title, fileName, enginePath, authority,
+							packageName, versionCode, licenseCheckActivities
+							.get(packageName)));
+				} catch (NameNotFoundException e) {
+					Log.e(TAG, "Failed to read application info for " + packageName, e);
 				}
 			}
 		}
