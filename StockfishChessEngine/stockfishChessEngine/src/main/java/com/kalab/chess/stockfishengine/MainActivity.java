@@ -7,6 +7,8 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -115,6 +117,14 @@ public class MainActivity extends Activity {
 		super.onCreate(savedInstanceState);
 		setContentView(R.layout.activity_main);
 
+		// Installed version display
+		TextView txtInstalledVersion = findViewById(R.id.txtInstalledVersion);
+		String versionName = getInstalledVersionName();
+		if (versionName != null && !versionName.isEmpty()) {
+			txtInstalledVersion.setText("Version: " + versionName);
+			txtInstalledVersion.setVisibility(View.VISIBLE);
+		}
+
 		// Chess GUI container
 		containerGuiApps = findViewById(R.id.containerGuiApps);
 
@@ -173,6 +183,24 @@ public class MainActivity extends Activity {
 
 	private boolean isActivityGone() {
 		return isDestroying || isFinishing() || isDestroyed();
+	}
+
+	private String getInstalledVersionName() {
+		try {
+			PackageInfo packageInfo;
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+				packageInfo = getPackageManager().getPackageInfo(
+						getPackageName(),
+						PackageManager.PackageInfoFlags.of(0)
+				);
+			} else {
+				packageInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+			}
+			return packageInfo.versionName;
+		} catch (PackageManager.NameNotFoundException e) {
+			Log.w("MainActivity", "Failed to read installed version name", e);
+			return null;
+		}
 	}
 
 	private void bindUrlButton(int viewId, String url) {
@@ -377,8 +405,8 @@ public class MainActivity extends Activity {
 		);
 		cardParams.setMargins(0, 0, 0, dpToPx(12));
 		card.setLayoutParams(cardParams);
+		card.setBackgroundResource(R.drawable.item_card_bg);
 		card.setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12));
-		card.setBackgroundColor(0xFF2E2E35);
 
 		// Header block
 		LinearLayout headerLayout = new LinearLayout(this);
@@ -528,8 +556,8 @@ public class MainActivity extends Activity {
 		);
 		cardParams.setMargins(0, 0, 0, dpToPx(12));
 		card.setLayoutParams(cardParams);
+		card.setBackgroundResource(R.drawable.item_card_bg);
 		card.setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12));
-		card.setBackgroundColor(0xFF2E2E35);
 
 		// Title
 		TextView txtTitle = new TextView(this);
