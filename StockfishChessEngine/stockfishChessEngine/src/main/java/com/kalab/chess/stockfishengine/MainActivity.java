@@ -25,6 +25,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -80,6 +81,7 @@ public class MainActivity extends Activity {
 	private Button btnRetryBlog;
 	private Button btnRefreshBlog;
 	private LinearLayout containerBlog;
+	private UpdateInstaller updateInstaller;
 
 	private enum NotificationType {
 		GREEN,
@@ -115,6 +117,7 @@ public class MainActivity extends Activity {
 	public void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		setContentView(R.layout.activity_main);
+		updateInstaller = UpdateInstaller.getInstance(this);
 
 		// Chess GUI Buttons
 		containerGuiApps = findViewById(R.id.containerGuiApps);
@@ -230,6 +233,24 @@ public class MainActivity extends Activity {
 	}
 
 	@Override
+	protected void onResume() {
+		super.onResume();
+		updateInstaller.attach(this);
+	}
+
+	@Override
+	protected void onPause() {
+		updateInstaller.detach(this);
+		super.onPause();
+	}
+
+	@Override
+	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		super.onActivityResult(requestCode, resultCode, data);
+		updateInstaller.onRequestInstallPackagesResult(requestCode);
+	}
+
+	@Override
 	protected void onDestroy() {
 		isDestroying = true;
 		notificationQueue.clear();
@@ -242,6 +263,32 @@ public class MainActivity extends Activity {
 		}
 		super.onDestroy();
 		executor.shutdown();
+	}
+
+	void showUpdateStatus(String message) {
+		Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+	}
+
+	void showUpdateError(final ReleaseItem release, String message) {
+		Runnable openRelease = null;
+		if (release != null && release.htmlUrl != null && !release.htmlUrl.isEmpty()) {
+			openRelease = new Runnable() {
+				@Override
+				public void run() {
+					openUrl(release.htmlUrl);
+				}
+			};
+		}
+		enqueueNotification(new InAppNotification(
+				NotificationType.GREEN,
+				"Update installation failed",
+				message,
+				openRelease == null ? "Dismiss" : "View Release",
+				openRelease,
+				openRelease == null ? null : "Dismiss",
+				null,
+				null
+		));
 	}
 
 	private void openUrl(String url) {
@@ -611,7 +658,11 @@ public class MainActivity extends Activity {
 				btnAsset.setOnClickListener(new View.OnClickListener() {
 					@Override
 					public void onClick(View v) {
-						openUrl(asset.browserDownloadUrl);
+						if (asset.name.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+							updateInstaller.start(item, asset);
+						} else {
+							openUrl(asset.browserDownloadUrl);
+						}
 					}
 				});
 				card.addView(btnAsset);
@@ -901,11 +952,11 @@ public class MainActivity extends Activity {
 				NotificationType.GREEN,
 				"New Stockfish Release",
 				"New version available: " + release.name,
-				"Download",
+				"Install Update",
 				new Runnable() {
 					@Override
 					public void run() {
-						openUrl(release.htmlUrl);
+						updateInstaller.start(release);
 					}
 				},
 				"Dismiss",
@@ -919,11 +970,11 @@ public class MainActivity extends Activity {
 				NotificationType.PURPLE,
 				"New Pre-release",
 				"A new Stockfish pre-release is available: " + release.name,
-				"Download",
+				"Install Update",
 				new Runnable() {
 					@Override
 					public void run() {
-						openUrl(release.htmlUrl);
+						updateInstaller.start(release);
 					}
 				},
 				"Ignore",
