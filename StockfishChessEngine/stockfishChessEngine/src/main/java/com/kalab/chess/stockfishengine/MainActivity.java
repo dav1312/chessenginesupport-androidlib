@@ -367,6 +367,14 @@ public class MainActivity extends Activity {
 				});
 	}
 
+	private static String displayAssetName(String name) {
+		String prefix = "stockfish-android-";
+		if (name != null && name.startsWith(prefix) && name.length() > prefix.length()) {
+			return name.substring(prefix.length());
+		}
+		return name;
+	}
+
 	private View createReleaseView(final ReleaseItem item) {
 		LinearLayout card = new LinearLayout(this);
 		card.setOrientation(LinearLayout.VERTICAL);
@@ -475,7 +483,7 @@ public class MainActivity extends Activity {
 
 			for (final AssetItem asset : item.assets) {
 				Button btnAsset = new Button(this);
-				btnAsset.setText(asset.name);
+				btnAsset.setText(displayAssetName(asset.name));
 				btnAsset.setTextSize(13);
 				btnAsset.setTextColor(0xFFFFFFFF);
 				btnAsset.setAllCaps(false);
