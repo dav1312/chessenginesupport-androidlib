@@ -4,7 +4,6 @@ import org.stockfishchess.engine.R;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -116,17 +115,8 @@ public class MainActivity extends Activity {
 		super.onCreate(savedInstanceState);
 		setContentView(R.layout.activity_main);
 
-		// Chess GUI Buttons
+		// Chess GUI container
 		containerGuiApps = findViewById(R.id.containerGuiApps);
-		Button btnWikiMobile = findViewById(R.id.btnWikiMobile);
-
-		// Official Resource Buttons
-		Button btnDocs = findViewById(R.id.btnDocs);
-		Button btnDiscord = findViewById(R.id.btnDiscord);
-		Button btnLicense = findViewById(R.id.btnLicense);
-		Button btnGitHub = findViewById(R.id.btnGitHub);
-		Button btnBluesky = findViewById(R.id.btnBluesky);
-		Button btnTwitter = findViewById(R.id.btnTwitter);
 
 		// Release elements
 		progressReleases = findViewById(R.id.progressReleases);
@@ -142,82 +132,19 @@ public class MainActivity extends Activity {
 		btnRefreshBlog = findViewById(R.id.btnRefreshBlog);
 		containerBlog = findViewById(R.id.containerBlog);
 
-		btnWikiMobile.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://official-stockfish.github.io/docs/stockfish-wiki/Download-and-usage.html#mobile");
-			}
-		});
+		// Chess GUI & Official Resource Buttons
+		bindUrlButton(R.id.btnWikiMobile, "https://official-stockfish.github.io/docs/stockfish-wiki/Download-and-usage.html#mobile");
+		bindUrlButton(R.id.btnDocs, "https://official-stockfish.github.io/docs/");
+		bindUrlButton(R.id.btnDiscord, "https://discord.gg/GWDRS3kU6R");
+		bindUrlButton(R.id.btnLicense, "https://github.com/official-stockfish/Stockfish/blob/master/Copying.txt");
+		bindUrlButton(R.id.btnGitHub, "https://github.com/official-stockfish/Stockfish");
+		bindUrlButton(R.id.btnBluesky, "https://bsky.app/profile/stockfishchess.org");
+		bindUrlButton(R.id.btnTwitter, "https://x.com/stockfishchess");
 
-		btnDocs.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://official-stockfish.github.io/docs/");
-			}
-		});
-
-		btnDiscord.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://discord.gg/GWDRS3kU6R");
-			}
-		});
-
-		btnLicense.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://github.com/official-stockfish/Stockfish/blob/master/Copying.txt");
-			}
-		});
-
-		btnGitHub.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://github.com/official-stockfish/Stockfish");
-			}
-		});
-
-		btnBluesky.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://bsky.app/profile/stockfishchess.org");
-			}
-		});
-
-		btnTwitter.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://x.com/stockfishchess");
-			}
-		});
-
-		btnRetryReleases.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				startFetchReleases();
-			}
-		});
-
-		btnRefreshReleases.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				startFetchReleases();
-			}
-		});
-
-		btnRetryBlog.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				startFetchBlog();
-			}
-		});
-
-		btnRefreshBlog.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				startFetchBlog();
-			}
-		});
+		btnRetryReleases.setOnClickListener(v -> startFetchReleases());
+		btnRefreshReleases.setOnClickListener(v -> startFetchReleases());
+		btnRetryBlog.setOnClickListener(v -> startFetchBlog());
+		btnRefreshBlog.setOnClickListener(v -> startFetchBlog());
 
 		renderGuiApps(loadInitialGuiApps());
 
@@ -242,6 +169,10 @@ public class MainActivity extends Activity {
 		}
 		super.onDestroy();
 		executor.shutdown();
+	}
+
+	private void bindUrlButton(int viewId, String url) {
+		findViewById(viewId).setOnClickListener(v -> openUrl(url));
 	}
 
 	private void openUrl(String url) {
@@ -284,35 +215,29 @@ public class MainActivity extends Activity {
 	}
 
 	private void startFetchGuiApps() {
-		executor.execute(new Runnable() {
-			@Override
-			public void run() {
-				try {
-					final String json = StockfishFeedParser.fetchUrl(GUI_APPS_URL);
-					final List<GuiAppItem> apps = StockfishFeedParser.parseGuiAppsJson(json, ALLOWED_EXTERNAL_HOSTS);
-					if (apps.isEmpty()) {
-						Log.w("MainActivity", "Remote GUI apps list was empty or invalid; keeping current list");
+		executor.execute(() -> {
+			try {
+				String json = StockfishFeedParser.fetchUrl(GUI_APPS_URL);
+				List<GuiAppItem> apps = StockfishFeedParser.parseGuiAppsJson(json, ALLOWED_EXTERNAL_HOSTS);
+				if (apps.isEmpty()) {
+					Log.w("MainActivity", "Remote GUI apps list was empty or invalid; keeping current list");
+					return;
+				}
+				runOnUiThread(() -> {
+					if (isFinishing() || isDestroyed()) {
 						return;
 					}
-					runOnUiThread(new Runnable() {
-						@Override
-						public void run() {
-							if (isFinishing() || isDestroyed()) {
-								return;
-							}
-							SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-							String cachedJson = prefs.getString(KEY_CACHED_GUI_APPS_JSON, null);
-							if (!json.equals(cachedJson)) {
-								prefs.edit().putString(KEY_CACHED_GUI_APPS_JSON, json).apply();
-							}
-							if (!sameGuiApps(currentGuiApps, apps)) {
-								renderGuiApps(apps);
-							}
-						}
-					});
-				} catch (final Exception e) {
-					Log.w("MainActivity", "Error loading recommended GUI apps; keeping current list", e);
-				}
+					SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+					String cachedJson = prefs.getString(KEY_CACHED_GUI_APPS_JSON, null);
+					if (!json.equals(cachedJson)) {
+						prefs.edit().putString(KEY_CACHED_GUI_APPS_JSON, json).apply();
+					}
+					if (!sameGuiApps(currentGuiApps, apps)) {
+						renderGuiApps(apps);
+					}
+				});
+			} catch (Exception e) {
+				Log.w("MainActivity", "Error loading recommended GUI apps; keeping current list", e);
 			}
 		});
 	}
@@ -361,12 +286,7 @@ public class MainActivity extends Activity {
 			params.setMargins(0, 0, 0, dpToPx(10));
 			btnApp.setLayoutParams(params);
 
-			btnApp.setOnClickListener(new View.OnClickListener() {
-				@Override
-				public void onClick(View v) {
-					openUrl(app.url);
-				}
-			});
+			btnApp.setOnClickListener(v -> openUrl(app.url));
 			containerGuiApps.addView(btnApp);
 		}
 	}
@@ -380,51 +300,42 @@ public class MainActivity extends Activity {
 		}
 		containerReleases.removeAllViews();
 
-		executor.execute(new Runnable() {
-			@Override
-			public void run() {
-				try {
-					final String json = StockfishFeedParser.fetchUrl("https://api.github.com/repos/official-stockfish/Stockfish/releases?per_page=2");
-					final List<ReleaseItem> releases = StockfishFeedParser.parseReleasesJson(json);
-					runOnUiThread(new Runnable() {
-						@Override
-						public void run() {
-							if (isFinishing() || isDestroyed()) {
-								return;
-							}
-							progressReleases.setVisibility(View.GONE);
-							if (btnRefreshReleases != null) {
-								btnRefreshReleases.setEnabled(true);
-							}
-							if (releases == null || releases.isEmpty()) {
-								txtReleasesError.setVisibility(View.VISIBLE);
-								btnRetryReleases.setVisibility(View.VISIBLE);
-							} else {
-								for (ReleaseItem item : releases) {
-									containerReleases.addView(createReleaseView(item));
-								}
-								checkNewReleaseNotifications(releases);
-							}
+		executor.execute(() -> {
+			try {
+				String json = StockfishFeedParser.fetchUrl("https://api.github.com/repos/official-stockfish/Stockfish/releases?per_page=2");
+				List<ReleaseItem> releases = StockfishFeedParser.parseReleasesJson(json);
+				runOnUiThread(() -> {
+					if (isFinishing() || isDestroyed()) {
+						return;
+					}
+					progressReleases.setVisibility(View.GONE);
+					if (btnRefreshReleases != null) {
+						btnRefreshReleases.setEnabled(true);
+					}
+					if (releases == null || releases.isEmpty()) {
+						txtReleasesError.setVisibility(View.VISIBLE);
+						btnRetryReleases.setVisibility(View.VISIBLE);
+					} else {
+						for (ReleaseItem item : releases) {
+							containerReleases.addView(createReleaseView(item));
 						}
-					});
-				} catch (final Exception e) {
-					Log.e("MainActivity", "Error loading releases", e);
-					runOnUiThread(new Runnable() {
-						@Override
-						public void run() {
-							if (isFinishing() || isDestroyed()) {
-								return;
-							}
-							progressReleases.setVisibility(View.GONE);
-							if (btnRefreshReleases != null) {
-								btnRefreshReleases.setEnabled(true);
-							}
-							txtReleasesError.setVisibility(View.VISIBLE);
-							txtReleasesError.setText("Error loading releases: " + e.getMessage());
-							btnRetryReleases.setVisibility(View.VISIBLE);
-						}
-					});
-				}
+						checkNewReleaseNotifications(releases);
+					}
+				});
+			} catch (Exception e) {
+				Log.e("MainActivity", "Error loading releases", e);
+				runOnUiThread(() -> {
+					if (isFinishing() || isDestroyed()) {
+						return;
+					}
+					progressReleases.setVisibility(View.GONE);
+					if (btnRefreshReleases != null) {
+						btnRefreshReleases.setEnabled(true);
+					}
+					txtReleasesError.setVisibility(View.VISIBLE);
+					txtReleasesError.setText("Error loading releases: " + e.getMessage());
+					btnRetryReleases.setVisibility(View.VISIBLE);
+				});
 			}
 		});
 	}
@@ -438,49 +349,40 @@ public class MainActivity extends Activity {
 		}
 		containerBlog.removeAllViews();
 
-		executor.execute(new Runnable() {
-			@Override
-			public void run() {
-				try {
-					final String xml = StockfishFeedParser.fetchUrl("https://stockfishchess.org/blog/index.xml");
-					final List<BlogItem> blogItems = StockfishFeedParser.parseBlogRss(xml);
-					runOnUiThread(new Runnable() {
-						@Override
-						public void run() {
-							if (isFinishing() || isDestroyed()) {
-								return;
-							}
-							progressBlog.setVisibility(View.GONE);
-							if (btnRefreshBlog != null) {
-								btnRefreshBlog.setEnabled(true);
-							}
-							if (blogItems == null || blogItems.isEmpty()) {
-								txtBlogError.setVisibility(View.VISIBLE);
-								btnRetryBlog.setVisibility(View.VISIBLE);
-							} else {
-								containerBlog.addView(createBlogView(blogItems.get(0)));
-								checkNewBlogNotification(blogItems);
-							}
-						}
-					});
-				} catch (final Exception e) {
-					Log.e("MainActivity", "Error loading blog", e);
-					runOnUiThread(new Runnable() {
-						@Override
-						public void run() {
-							if (isFinishing() || isDestroyed()) {
-								return;
-							}
-							progressBlog.setVisibility(View.GONE);
-							if (btnRefreshBlog != null) {
-								btnRefreshBlog.setEnabled(true);
-							}
-							txtBlogError.setVisibility(View.VISIBLE);
-							txtBlogError.setText("Error loading blog posts: " + e.getMessage());
-							btnRetryBlog.setVisibility(View.VISIBLE);
-						}
-					});
-				}
+		executor.execute(() -> {
+			try {
+				String xml = StockfishFeedParser.fetchUrl("https://stockfishchess.org/blog/index.xml");
+				List<BlogItem> blogItems = StockfishFeedParser.parseBlogRss(xml);
+				runOnUiThread(() -> {
+					if (isFinishing() || isDestroyed()) {
+						return;
+					}
+					progressBlog.setVisibility(View.GONE);
+					if (btnRefreshBlog != null) {
+						btnRefreshBlog.setEnabled(true);
+					}
+					if (blogItems == null || blogItems.isEmpty()) {
+						txtBlogError.setVisibility(View.VISIBLE);
+						btnRetryBlog.setVisibility(View.VISIBLE);
+					} else {
+						containerBlog.addView(createBlogView(blogItems.get(0)));
+						checkNewBlogNotification(blogItems);
+					}
+				});
+			} catch (Exception e) {
+				Log.e("MainActivity", "Error loading blog", e);
+				runOnUiThread(() -> {
+					if (isFinishing() || isDestroyed()) {
+						return;
+					}
+					progressBlog.setVisibility(View.GONE);
+					if (btnRefreshBlog != null) {
+						btnRefreshBlog.setEnabled(true);
+					}
+					txtBlogError.setVisibility(View.VISIBLE);
+					txtBlogError.setText("Error loading blog posts: " + e.getMessage());
+					btnRetryBlog.setVisibility(View.VISIBLE);
+				});
 			}
 		});
 	}
@@ -608,12 +510,7 @@ public class MainActivity extends Activity {
 				btnAssetParams.setMargins(0, 0, 0, dpToPx(6));
 				btnAsset.setLayoutParams(btnAssetParams);
 
-				btnAsset.setOnClickListener(new View.OnClickListener() {
-					@Override
-					public void onClick(View v) {
-						openUrl(asset.browserDownloadUrl);
-					}
-				});
+				btnAsset.setOnClickListener(v -> openUrl(asset.browserDownloadUrl));
 				card.addView(btnAsset);
 			}
 		}
@@ -635,12 +532,7 @@ public class MainActivity extends Activity {
 		btnViewParams.setMargins(0, dpToPx(6), 0, 0);
 		btnView.setLayoutParams(btnViewParams);
 
-		btnView.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl(item.htmlUrl);
-			}
-		});
+		btnView.setOnClickListener(v -> openUrl(item.htmlUrl));
 		card.addView(btnView);
 
 		return card;
@@ -679,7 +571,7 @@ public class MainActivity extends Activity {
 		LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(
 				LinearLayout.LayoutParams.MATCH_PARENT,
 				LinearLayout.LayoutParams.WRAP_CONTENT
-			);
+		);
 		dateParams.setMargins(0, dpToPx(4), 0, dpToPx(8));
 		txtDate.setLayoutParams(dateParams);
 		card.addView(txtDate);
@@ -727,12 +619,7 @@ public class MainActivity extends Activity {
 		);
 		btnRead.setLayoutParams(btnReadParams);
 
-		btnRead.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl(resolveBlogLink(item.link));
-			}
-		});
+		btnRead.setOnClickListener(v -> openUrl(resolveBlogLink(item.link)));
 		card.addView(btnRead);
 
 		return card;
@@ -820,45 +707,36 @@ public class MainActivity extends Activity {
 		Button btnPrimary = dialog.findViewById(R.id.btnNotificationPrimary);
 		btnPrimary.setText(notification.primaryLabel);
 		btnPrimary.setBackgroundResource(primaryButtonBg);
-		btnPrimary.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				buttonHandled[0] = true;
-				if (notification.onPrimary != null) {
-					notification.onPrimary.run();
-				}
-				dialog.dismiss();
+		btnPrimary.setOnClickListener(v -> {
+			buttonHandled[0] = true;
+			if (notification.onPrimary != null) {
+				notification.onPrimary.run();
 			}
+			dialog.dismiss();
 		});
 
 		Button btnSecondary = dialog.findViewById(R.id.btnNotificationSecondary);
 		if (notification.secondaryLabel != null) {
 			btnSecondary.setVisibility(View.VISIBLE);
 			btnSecondary.setText(notification.secondaryLabel);
-			btnSecondary.setOnClickListener(new View.OnClickListener() {
-				@Override
-				public void onClick(View v) {
-					buttonHandled[0] = true;
-					if (notification.onSecondary != null) {
-						notification.onSecondary.run();
-					}
-					dialog.dismiss();
+			btnSecondary.setOnClickListener(v -> {
+				buttonHandled[0] = true;
+				if (notification.onSecondary != null) {
+					notification.onSecondary.run();
 				}
+				dialog.dismiss();
 			});
 		} else {
 			btnSecondary.setVisibility(View.GONE);
 		}
 
-		dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-			@Override
-			public void onDismiss(DialogInterface d) {
-				activeDialog = null;
-				if (!buttonHandled[0] && notification.onCancel != null) {
-					notification.onCancel.run();
-				}
-				if (!isDestroying) {
-					showNextNotification();
-				}
+		dialog.setOnDismissListener(d -> {
+			activeDialog = null;
+			if (!buttonHandled[0] && notification.onCancel != null) {
+				notification.onCancel.run();
+			}
+			if (!isDestroying) {
+				showNextNotification();
 			}
 		});
 
@@ -877,12 +755,7 @@ public class MainActivity extends Activity {
 			return;
 		}
 
-		final Runnable markWelcomeShown = new Runnable() {
-			@Override
-			public void run() {
-				prefs.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply();
-			}
-		};
+		final Runnable markWelcomeShown = () -> prefs.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply();
 
 		enqueueNotification(new InAppNotification(
 				NotificationType.GREEN,
@@ -902,12 +775,7 @@ public class MainActivity extends Activity {
 				"New Stockfish Release",
 				"New version available: " + release.name,
 				"Download",
-				new Runnable() {
-					@Override
-					public void run() {
-						openUrl(release.htmlUrl);
-					}
-				},
+				() -> openUrl(release.htmlUrl),
 				"Dismiss",
 				null,
 				null
@@ -920,19 +788,9 @@ public class MainActivity extends Activity {
 				"New Pre-release",
 				"A new Stockfish pre-release is available: " + release.name,
 				"Download",
-				new Runnable() {
-					@Override
-					public void run() {
-						openUrl(release.htmlUrl);
-					}
-				},
+				() -> openUrl(release.htmlUrl),
 				"Ignore",
-				new Runnable() {
-					@Override
-					public void run() {
-						enqueueIgnorePrereleasesPrompt();
-					}
-				},
+				this::enqueueIgnorePrereleasesPrompt,
 				null
 		));
 	}
@@ -944,12 +802,7 @@ public class MainActivity extends Activity {
 				"Ignore Pre-releases?",
 				"Would you like to always ignore notifications for Stockfish pre-releases?",
 				"Always Ignore",
-				new Runnable() {
-					@Override
-					public void run() {
-						prefs.edit().putBoolean(KEY_IGNORE_PRERELEASES, true).apply();
-					}
-				},
+				() -> prefs.edit().putBoolean(KEY_IGNORE_PRERELEASES, true).apply(),
 				"Just This One",
 				null,
 				null
@@ -962,12 +815,7 @@ public class MainActivity extends Activity {
 				"New Blog Post",
 				post.title,
 				"Read",
-				new Runnable() {
-					@Override
-					public void run() {
-						openUrl(resolveBlogLink(post.link));
-					}
-				},
+				() -> openUrl(resolveBlogLink(post.link)),
 				"Dismiss",
 				null,
 				null
