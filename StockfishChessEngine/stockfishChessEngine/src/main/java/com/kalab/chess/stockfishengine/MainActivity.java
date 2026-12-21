@@ -427,11 +427,15 @@ public class MainActivity extends Activity {
 		if (item.prerelease) {
 			TextView txtBadge = new TextView(this);
 			txtBadge.setText("Pre-release");
-			txtBadge.setTextColor(0xFFE9A13B);
+			txtBadge.setTextColor(COLOR_PURPLE_TEXT);
 			txtBadge.setTextSize(12);
 			txtBadge.setTypeface(null, android.graphics.Typeface.BOLD);
 			txtBadge.setPadding(dpToPx(6), dpToPx(2), dpToPx(6), dpToPx(2));
-			txtBadge.setBackgroundColor(0x22E9A13B);
+			GradientDrawable badgeBg = new GradientDrawable();
+			badgeBg.setShape(GradientDrawable.RECTANGLE);
+			badgeBg.setColor(0x337E57C2);
+			badgeBg.setCornerRadius(dpToPx(4));
+			txtBadge.setBackground(badgeBg);
 			LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
 					LinearLayout.LayoutParams.WRAP_CONTENT,
 					LinearLayout.LayoutParams.WRAP_CONTENT
