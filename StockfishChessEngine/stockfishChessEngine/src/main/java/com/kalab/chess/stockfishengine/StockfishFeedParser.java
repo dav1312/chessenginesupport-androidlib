@@ -70,6 +70,10 @@ public class StockfishFeedParser {
         }
     }
 
+    private static String optNonNullString(JSONObject obj, String key) {
+        return obj.isNull(key) ? "" : obj.optString(key, "");
+    }
+
     public static List<ReleaseItem> parseReleasesJson(String json) {
         List<ReleaseItem> items = new ArrayList<>();
         try {
@@ -77,24 +81,24 @@ public class StockfishFeedParser {
             for (int i = 0; i < array.length(); i++) {
                 JSONObject obj = array.getJSONObject(i);
                 ReleaseItem release = new ReleaseItem();
-                release.name = obj.optString("name", "");
+                release.name = optNonNullString(obj, "name");
                 if (release.name.isEmpty()) {
-                    release.name = obj.optString("tag_name", "");
+                    release.name = optNonNullString(obj, "tag_name");
                 }
                 release.prerelease = obj.optBoolean("prerelease", false);
-                release.publishedAt = obj.optString("published_at", "");
-                release.htmlUrl = obj.optString("html_url", "");
-                release.body = obj.optString("body", "");
+                release.publishedAt = optNonNullString(obj, "published_at");
+                release.htmlUrl = optNonNullString(obj, "html_url");
+                release.body = optNonNullString(obj, "body");
 
                 JSONArray assetsArray = obj.optJSONArray("assets");
                 if (assetsArray != null) {
                     for (int j = 0; j < assetsArray.length(); j++) {
                         JSONObject assetObj = assetsArray.getJSONObject(j);
-                        String assetName = assetObj.optString("name", "");
+                        String assetName = optNonNullString(assetObj, "name");
                         if (assetName.toLowerCase().contains("android") || assetName.toLowerCase().contains("apk")) {
                             AssetItem asset = new AssetItem();
                             asset.name = assetName;
-                            asset.browserDownloadUrl = assetObj.optString("browser_download_url", "");
+                            asset.browserDownloadUrl = optNonNullString(assetObj, "browser_download_url");
                             release.assets.add(asset);
                         }
                     }
@@ -127,8 +131,8 @@ public class StockfishFeedParser {
                 if (obj == null) {
                     continue;
                 }
-                String label = obj.optString("label", "").trim();
-                String url = obj.optString("url", "").trim();
+                String label = optNonNullString(obj, "label").trim();
+                String url = optNonNullString(obj, "url").trim();
                 if (label.isEmpty() || label.length() > MAX_GUI_LABEL_LENGTH || url.isEmpty()) {
                     continue;
                 }
