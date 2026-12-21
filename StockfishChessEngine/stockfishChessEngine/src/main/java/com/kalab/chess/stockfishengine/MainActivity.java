@@ -4,6 +4,7 @@ import org.stockfishchess.engine.R;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -27,11 +28,7 @@ import android.widget.TextView;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Deque;
-import java.util.HashSet;
-import java.util.Locale;
-import java.util.Set;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,11 +51,6 @@ public class MainActivity extends Activity {
 	private static final int COLOR_GREEN = 0xFF43AD6A;
 	private static final int COLOR_PURPLE = 0xFF7E57C2;
 	private static final int COLOR_PURPLE_TEXT = 0xFFB39DDB;
-
-	private static final Set<String> ALLOWED_EXTERNAL_HOSTS = new HashSet<>(Arrays.asList(
-			"github.com", "api.github.com", "objects.githubusercontent.com",
-			"stockfishchess.org", "www.stockfishchess.org", "official-stockfish.github.io",
-			"discord.gg", "bsky.app", "x.com", "play.google.com", "f-droid.org"));
 
 	private final ExecutorService executor = Executors.newFixedThreadPool(2);
 	private final Deque<InAppNotification> notificationQueue = new ArrayDeque<>();
@@ -188,15 +180,16 @@ public class MainActivity extends Activity {
 	}
 
 	private void openUrl(String url) {
-		Uri uri = Uri.parse(url);
-		String scheme = uri.getScheme();
-		String host = uri.getHost();
-		if (!"https".equalsIgnoreCase(scheme) || host == null || !ALLOWED_EXTERNAL_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
+		if (!UrlPolicy.isAllowedHttpsUrl(url)) {
 			Log.w("MainActivity", "Blocked external URL: scheme or host not allowed");
 			return;
 		}
-		Intent intent = new Intent(Intent.ACTION_VIEW, uri);
-		startActivity(intent);
+		Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+		try {
+			startActivity(intent);
+		} catch (ActivityNotFoundException e) {
+			Log.w("MainActivity", "No app available to open external URL", e);
+		}
 	}
 
 	private String resolveBlogLink(String link) {
@@ -218,7 +211,7 @@ public class MainActivity extends Activity {
 		SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 		String cachedJson = prefs.getString(KEY_CACHED_GUI_APPS_JSON, null);
 		if (cachedJson != null) {
-			List<GuiAppItem> cachedApps = StockfishFeedParser.parseGuiAppsJson(cachedJson, ALLOWED_EXTERNAL_HOSTS);
+			List<GuiAppItem> cachedApps = StockfishFeedParser.parseGuiAppsJson(cachedJson);
 			if (!cachedApps.isEmpty()) {
 				return cachedApps;
 			}
@@ -230,7 +223,7 @@ public class MainActivity extends Activity {
 		executor.execute(() -> {
 			try {
 				String json = StockfishFeedParser.fetchUrl(GUI_APPS_URL);
-				List<GuiAppItem> apps = StockfishFeedParser.parseGuiAppsJson(json, ALLOWED_EXTERNAL_HOSTS);
+				List<GuiAppItem> apps = StockfishFeedParser.parseGuiAppsJson(json);
 				if (apps.isEmpty()) {
 					Log.w("MainActivity", "Remote GUI apps list was empty or invalid; keeping current list");
 					return;
