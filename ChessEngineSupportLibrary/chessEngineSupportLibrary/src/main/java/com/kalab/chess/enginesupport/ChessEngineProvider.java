@@ -15,8 +15,8 @@ package com.kalab.chess.enginesupport;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.res.AssetFileDescriptor;
-import android.content.res.AssetManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
@@ -40,36 +40,46 @@ public class ChessEngineProvider extends ContentProvider {
 	@Override
 	public AssetFileDescriptor openAssetFile(Uri uri, String mode)
 			throws FileNotFoundException {
-		AssetManager manager = getContext().getAssets();
+		Context context = getContext();
 		String fileName = uri.getLastPathSegment();
-		if (fileName == null) {
+		if (context == null || fileName == null || fileName.isEmpty()) {
 			throw new FileNotFoundException();
 		}
-		AssetFileDescriptor descriptor = null;
+		if (fileName.indexOf('/') >= 0 || fileName.indexOf('\0') >= 0
+				|| ".".equals(fileName) || "..".equals(fileName)) {
+			throw new FileNotFoundException("Invalid engine file name");
+		}
 		try {
-			descriptor = manager.openFd(fileName);
+			return context.getAssets().openFd(fileName);
 		} catch (IOException e) {
 			Log.d(TAG,
 					"Engine file <"
 							+ fileName
 							+ "> was not found in assets, trying to load from libraries.");
-			String libFileName = getNativeLibraryDir() + File.separator
-					+ fileName;
-			try {
-				descriptor = new AssetFileDescriptor(openLibFile(new File(
-						libFileName)), 0, AssetFileDescriptor.UNKNOWN_LENGTH);
-			} catch (IOException ex) {
-				String msg = "Error opening file <" + libFileName + ">.";
-				Log.e(TAG, msg, ex);
-				throw new FileNotFoundException(msg + "\n"
-						+ ex.getLocalizedMessage());
-			}
 		}
-		return descriptor;
-	}
 
-	private String getNativeLibraryDir() {
-		return getContext().getApplicationInfo().nativeLibraryDir;
+		File libDir;
+		File libFile;
+		try {
+			libDir = new File(context.getApplicationInfo().nativeLibraryDir).getCanonicalFile();
+			libFile = new File(libDir, fileName).getCanonicalFile();
+		} catch (IOException ex) {
+			String msg = "Error resolving file <" + fileName + ">.";
+			Log.e(TAG, msg, ex);
+			throw new FileNotFoundException(msg + "\n"
+					+ ex.getLocalizedMessage());
+		}
+		if (!libDir.equals(libFile.getParentFile())) {
+			throw new FileNotFoundException("Invalid engine file path");
+		}
+		try {
+			return new AssetFileDescriptor(openLibFile(libFile), 0, AssetFileDescriptor.UNKNOWN_LENGTH);
+		} catch (IOException ex) {
+			String msg = "Error opening file <" + fileName + ">.";
+			Log.e(TAG, msg, ex);
+			throw new FileNotFoundException(msg + "\n"
+					+ ex.getLocalizedMessage());
+		}
 	}
 
 	public ParcelFileDescriptor openLibFile(File f)
