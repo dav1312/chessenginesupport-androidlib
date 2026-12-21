@@ -1,5 +1,6 @@
 package com.kalab.chess.stockfishengine;
 
+import android.net.Uri;
 import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -14,11 +15,15 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 public class StockfishFeedParser {
 
     private static final String TAG = "StockfishFeedParser";
     private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_GUI_APPS = 20;
+    private static final int MAX_GUI_LABEL_LENGTH = 100;
 
     public static String fetchUrl(String urlString) throws IOException {
         HttpURLConnection conn = null;
@@ -100,6 +105,55 @@ public class StockfishFeedParser {
             Log.e(TAG, "Error parsing releases JSON", e);
         }
         return items;
+    }
+
+    public static List<GuiAppItem> parseGuiAppsJson(String json, Set<String> allowedHosts) {
+        List<GuiAppItem> items = new ArrayList<>();
+        if (json == null || json.isEmpty()) {
+            return items;
+        }
+        try {
+            JSONObject root = new JSONObject(json);
+            if (root.optInt("schemaVersion", 0) != 1) {
+                Log.w(TAG, "Unsupported GUI apps schema version");
+                return items;
+            }
+            JSONArray appsArray = root.optJSONArray("apps");
+            if (appsArray == null) {
+                return items;
+            }
+            for (int i = 0; i < appsArray.length() && items.size() < MAX_GUI_APPS; i++) {
+                JSONObject obj = appsArray.optJSONObject(i);
+                if (obj == null) {
+                    continue;
+                }
+                String label = obj.optString("label", "").trim();
+                String url = obj.optString("url", "").trim();
+                if (label.isEmpty() || label.length() > MAX_GUI_LABEL_LENGTH || url.isEmpty()) {
+                    continue;
+                }
+                if (!isAllowedHttpsUrl(url, allowedHosts)) {
+                    Log.w(TAG, "Skipping GUI app with disallowed URL");
+                    continue;
+                }
+                items.add(new GuiAppItem(label, url));
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error parsing GUI apps JSON", e);
+        }
+        return items;
+    }
+
+    private static boolean isAllowedHttpsUrl(String url, Set<String> allowedHosts) {
+        if (allowedHosts == null || url == null || url.isEmpty()) {
+            return false;
+        }
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        return "https".equalsIgnoreCase(scheme)
+                && host != null
+                && allowedHosts.contains(host.toLowerCase(Locale.ROOT));
     }
 
     public static List<BlogItem> parseBlogRss(String xml) {

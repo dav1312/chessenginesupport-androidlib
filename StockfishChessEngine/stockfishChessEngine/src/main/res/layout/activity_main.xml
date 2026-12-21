@@ -72,37 +72,12 @@
                 android:gravity="center_horizontal"
                 android:layout_marginBottom="16dp" />
 
-            <Button
-                android:id="@+id/btnChessis"
+            <!-- Recommended GUI buttons -->
+            <LinearLayout
+                android:id="@+id/containerGuiApps"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Get Chessis (Google Play)"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textStyle="bold"
-                android:textSize="15sp"
-                android:paddingTop="12dp"
-                android:paddingBottom="12dp"
-                android:background="@drawable/button_primary"
-                android:backgroundTint="@null"
-                android:stateListAnimator="@null"
-                android:layout_marginBottom="10dp" />
-
-            <Button
-                android:id="@+id/btnDroidFish"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Get DroidFish (F-Droid)"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textStyle="bold"
-                android:textSize="15sp"
-                android:paddingTop="12dp"
-                android:paddingBottom="12dp"
-                android:background="@drawable/button_primary"
-                android:backgroundTint="@null"
-                android:stateListAnimator="@null"
-                android:layout_marginBottom="10dp" />
+                android:orientation="vertical" />
 
             <Button
                 android:id="@+id/btnWikiMobile"

@@ -27,6 +27,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashSet;
@@ -46,6 +47,9 @@ public class MainActivity extends Activity {
 	private static final String KEY_LAST_PRERELEASE = "last_prerelease_tag";
 	private static final String KEY_IGNORE_PRERELEASES = "ignore_prereleases";
 	private static final String KEY_LAST_BLOG_ID = "last_blog_id";
+	private static final String KEY_CACHED_GUI_APPS_JSON = "cached_gui_apps_json";
+
+	private static final String GUI_APPS_URL = "https://stockfishchess.org/api/android-guis.json";
 
 	private static final int COLOR_CARD_BG = 0xFF242429;
 	private static final int COLOR_GREEN = 0xFF43AD6A;
@@ -61,6 +65,9 @@ public class MainActivity extends Activity {
 	private final Deque<InAppNotification> notificationQueue = new ArrayDeque<>();
 	private Dialog activeDialog;
 	private boolean isDestroying = false;
+
+	private LinearLayout containerGuiApps;
+	private List<GuiAppItem> currentGuiApps = new ArrayList<>();
 
 	private ProgressBar progressReleases;
 	private TextView txtReleasesError;
@@ -110,8 +117,7 @@ public class MainActivity extends Activity {
 		setContentView(R.layout.activity_main);
 
 		// Chess GUI Buttons
-		Button btnChessis = findViewById(R.id.btnChessis);
-		Button btnDroidFish = findViewById(R.id.btnDroidFish);
+		containerGuiApps = findViewById(R.id.containerGuiApps);
 		Button btnWikiMobile = findViewById(R.id.btnWikiMobile);
 
 		// Official Resource Buttons
@@ -135,20 +141,6 @@ public class MainActivity extends Activity {
 		btnRetryBlog = findViewById(R.id.btnRetryBlog);
 		btnRefreshBlog = findViewById(R.id.btnRefreshBlog);
 		containerBlog = findViewById(R.id.containerBlog);
-
-		btnChessis.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://play.google.com/store/apps/details?id=com.chessimprovement.chessis");
-			}
-		});
-
-		btnDroidFish.setOnClickListener(new View.OnClickListener() {
-			@Override
-			public void onClick(View v) {
-				openUrl("https://f-droid.org/packages/org.petero.droidfish/");
-			}
-		});
 
 		btnWikiMobile.setOnClickListener(new View.OnClickListener() {
 			@Override
@@ -227,9 +219,12 @@ public class MainActivity extends Activity {
 			}
 		});
 
+		renderGuiApps(loadInitialGuiApps());
+
 		maybeShowWelcomeNotification();
 
 		// Start async loading tasks
+		startFetchGuiApps();
 		startFetchReleases();
 		startFetchBlog();
 	}
@@ -274,6 +269,106 @@ public class MainActivity extends Activity {
 	private int dpToPx(int dp) {
 		float density = getResources().getDisplayMetrics().density;
 		return Math.round(dp * density);
+	}
+
+	private List<GuiAppItem> loadInitialGuiApps() {
+		SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+		String cachedJson = prefs.getString(KEY_CACHED_GUI_APPS_JSON, null);
+		if (cachedJson != null) {
+			List<GuiAppItem> cachedApps = StockfishFeedParser.parseGuiAppsJson(cachedJson, ALLOWED_EXTERNAL_HOSTS);
+			if (!cachedApps.isEmpty()) {
+				return cachedApps;
+			}
+		}
+		return new ArrayList<>();
+	}
+
+	private void startFetchGuiApps() {
+		executor.execute(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					final String json = StockfishFeedParser.fetchUrl(GUI_APPS_URL);
+					final List<GuiAppItem> apps = StockfishFeedParser.parseGuiAppsJson(json, ALLOWED_EXTERNAL_HOSTS);
+					if (apps.isEmpty()) {
+						Log.w("MainActivity", "Remote GUI apps list was empty or invalid; keeping current list");
+						return;
+					}
+					runOnUiThread(new Runnable() {
+						@Override
+						public void run() {
+							if (isFinishing() || isDestroyed()) {
+								return;
+							}
+							SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+							String cachedJson = prefs.getString(KEY_CACHED_GUI_APPS_JSON, null);
+							if (!json.equals(cachedJson)) {
+								prefs.edit().putString(KEY_CACHED_GUI_APPS_JSON, json).apply();
+							}
+							if (!sameGuiApps(currentGuiApps, apps)) {
+								renderGuiApps(apps);
+							}
+						}
+					});
+				} catch (final Exception e) {
+					Log.w("MainActivity", "Error loading recommended GUI apps; keeping current list", e);
+				}
+			}
+		});
+	}
+
+	private boolean sameGuiApps(List<GuiAppItem> a, List<GuiAppItem> b) {
+		if (a.size() != b.size()) {
+			return false;
+		}
+		for (int i = 0; i < a.size(); i++) {
+			if (!a.get(i).label.equals(b.get(i).label) || !a.get(i).url.equals(b.get(i).url)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private void renderGuiApps(List<GuiAppItem> apps) {
+		currentGuiApps = new ArrayList<>(apps);
+		containerGuiApps.removeAllViews();
+		if (apps.isEmpty()) {
+			containerGuiApps.setVisibility(View.GONE);
+			return;
+		}
+		containerGuiApps.setVisibility(View.VISIBLE);
+		for (final GuiAppItem app : apps) {
+			Button btnApp = new Button(this);
+			btnApp.setText(app.label);
+			btnApp.setAllCaps(false);
+			btnApp.setTextColor(0xFFFFFFFF);
+			btnApp.setTypeface(null, android.graphics.Typeface.BOLD);
+			btnApp.setTextSize(15);
+			btnApp.setPadding(
+					btnApp.getPaddingLeft(),
+					dpToPx(12),
+					btnApp.getPaddingRight(),
+					dpToPx(12)
+			);
+			btnApp.setBackgroundResource(R.drawable.button_primary);
+			btnApp.setBackgroundTintList(null);
+			btnApp.setStateListAnimator(null);
+
+			LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+					LinearLayout.LayoutParams.MATCH_PARENT,
+					LinearLayout.LayoutParams.WRAP_CONTENT
+			);
+			params.setMargins(0, 0, 0, dpToPx(10));
+			btnApp.setLayoutParams(params);
+
+			btnApp.setOnClickListener(new View.OnClickListener() {
+				@Override
+				public void onClick(View v) {
+					openUrl(app.url);
+				}
+			});
+			containerGuiApps.addView(btnApp);
+		}
 	}
 
 	private void startFetchReleases() {
