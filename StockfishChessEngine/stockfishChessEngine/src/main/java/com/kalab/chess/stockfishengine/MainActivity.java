@@ -80,6 +80,14 @@ public class MainActivity extends Activity {
 	private Button btnRefreshBlog;
 	private LinearLayout containerBlog;
 
+	private interface FeedFetcher<T> {
+		List<T> fetch() throws Exception;
+	}
+
+	private interface FeedCallback<T> {
+		void onLoaded(List<T> items);
+	}
+
 	private enum NotificationType {
 		GREEN,
 		PURPLE
@@ -171,6 +179,10 @@ public class MainActivity extends Activity {
 		executor.shutdown();
 	}
 
+	private boolean isActivityGone() {
+		return isDestroying || isFinishing() || isDestroyed();
+	}
+
 	private void bindUrlButton(int viewId, String url) {
 		findViewById(viewId).setOnClickListener(v -> openUrl(url));
 	}
@@ -224,7 +236,7 @@ public class MainActivity extends Activity {
 					return;
 				}
 				runOnUiThread(() -> {
-					if (isFinishing() || isDestroyed()) {
+					if (isActivityGone()) {
 						return;
 					}
 					SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -291,100 +303,68 @@ public class MainActivity extends Activity {
 		}
 	}
 
-	private void startFetchReleases() {
-		progressReleases.setVisibility(View.VISIBLE);
-		txtReleasesError.setVisibility(View.GONE);
-		btnRetryReleases.setVisibility(View.GONE);
-		if (btnRefreshReleases != null) {
-			btnRefreshReleases.setEnabled(false);
-		}
-		containerReleases.removeAllViews();
+	private <T> void loadFeedSection(ProgressBar progress, TextView txtError, Button btnRetry,
+									 Button btnRefresh, LinearLayout container, String label,
+									 FeedFetcher<T> fetcher, FeedCallback<T> onLoaded) {
+		progress.setVisibility(View.VISIBLE);
+		txtError.setVisibility(View.GONE);
+		btnRetry.setVisibility(View.GONE);
+		btnRefresh.setEnabled(false);
+		container.removeAllViews();
 
 		executor.execute(() -> {
+			List<T> items = null;
+			Exception error = null;
 			try {
-				String json = StockfishFeedParser.fetchUrl("https://api.github.com/repos/official-stockfish/Stockfish/releases?per_page=2");
-				List<ReleaseItem> releases = StockfishFeedParser.parseReleasesJson(json);
-				runOnUiThread(() -> {
-					if (isFinishing() || isDestroyed()) {
-						return;
-					}
-					progressReleases.setVisibility(View.GONE);
-					if (btnRefreshReleases != null) {
-						btnRefreshReleases.setEnabled(true);
-					}
-					if (releases == null || releases.isEmpty()) {
-						txtReleasesError.setVisibility(View.VISIBLE);
-						btnRetryReleases.setVisibility(View.VISIBLE);
-					} else {
-						for (ReleaseItem item : releases) {
-							containerReleases.addView(createReleaseView(item));
-						}
-						checkNewReleaseNotifications(releases);
-					}
-				});
+				items = fetcher.fetch();
 			} catch (Exception e) {
-				Log.e("MainActivity", "Error loading releases", e);
-				runOnUiThread(() -> {
-					if (isFinishing() || isDestroyed()) {
-						return;
-					}
-					progressReleases.setVisibility(View.GONE);
-					if (btnRefreshReleases != null) {
-						btnRefreshReleases.setEnabled(true);
-					}
-					txtReleasesError.setVisibility(View.VISIBLE);
-					txtReleasesError.setText("Error loading releases: " + e.getMessage());
-					btnRetryReleases.setVisibility(View.VISIBLE);
-				});
+				error = e;
+				Log.e("MainActivity", "Error loading " + label, e);
 			}
+			List<T> result = items;
+			Exception failure = error;
+			runOnUiThread(() -> {
+				if (isActivityGone()) {
+					return;
+				}
+				progress.setVisibility(View.GONE);
+				btnRefresh.setEnabled(true);
+				if (failure != null || result == null || result.isEmpty()) {
+					String detail = failure != null ? failure.getMessage() : null;
+					txtError.setText(detail == null || detail.isEmpty()
+							? "Unable to load " + label + "."
+							: "Error loading " + label + ": " + detail);
+					txtError.setVisibility(View.VISIBLE);
+					btnRetry.setVisibility(View.VISIBLE);
+				} else {
+					onLoaded.onLoaded(result);
+				}
+			});
 		});
 	}
 
-	private void startFetchBlog() {
-		progressBlog.setVisibility(View.VISIBLE);
-		txtBlogError.setVisibility(View.GONE);
-		btnRetryBlog.setVisibility(View.GONE);
-		if (btnRefreshBlog != null) {
-			btnRefreshBlog.setEnabled(false);
-		}
-		containerBlog.removeAllViews();
+	private void startFetchReleases() {
+		loadFeedSection(progressReleases, txtReleasesError, btnRetryReleases, btnRefreshReleases,
+				containerReleases, "releases",
+				() -> StockfishFeedParser.parseReleasesJson(
+						StockfishFeedParser.fetchUrl("https://api.github.com/repos/official-stockfish/Stockfish/releases?per_page=2")),
+				releases -> {
+					for (ReleaseItem item : releases) {
+						containerReleases.addView(createReleaseView(item));
+					}
+					checkNewReleaseNotifications(releases);
+				});
+	}
 
-		executor.execute(() -> {
-			try {
-				String xml = StockfishFeedParser.fetchUrl("https://stockfishchess.org/blog/index.xml");
-				List<BlogItem> blogItems = StockfishFeedParser.parseBlogRss(xml);
-				runOnUiThread(() -> {
-					if (isFinishing() || isDestroyed()) {
-						return;
-					}
-					progressBlog.setVisibility(View.GONE);
-					if (btnRefreshBlog != null) {
-						btnRefreshBlog.setEnabled(true);
-					}
-					if (blogItems == null || blogItems.isEmpty()) {
-						txtBlogError.setVisibility(View.VISIBLE);
-						btnRetryBlog.setVisibility(View.VISIBLE);
-					} else {
-						containerBlog.addView(createBlogView(blogItems.get(0)));
-						checkNewBlogNotification(blogItems);
-					}
+	private void startFetchBlog() {
+		loadFeedSection(progressBlog, txtBlogError, btnRetryBlog, btnRefreshBlog,
+				containerBlog, "blog posts",
+				() -> StockfishFeedParser.parseBlogRss(
+						StockfishFeedParser.fetchUrl("https://stockfishchess.org/blog/index.xml")),
+				blogItems -> {
+					containerBlog.addView(createBlogView(blogItems.get(0)));
+					checkNewBlogNotification(blogItems);
 				});
-			} catch (Exception e) {
-				Log.e("MainActivity", "Error loading blog", e);
-				runOnUiThread(() -> {
-					if (isFinishing() || isDestroyed()) {
-						return;
-					}
-					progressBlog.setVisibility(View.GONE);
-					if (btnRefreshBlog != null) {
-						btnRefreshBlog.setEnabled(true);
-					}
-					txtBlogError.setVisibility(View.VISIBLE);
-					txtBlogError.setText("Error loading blog posts: " + e.getMessage());
-					btnRetryBlog.setVisibility(View.VISIBLE);
-				});
-			}
-		});
 	}
 
 	private View createReleaseView(final ReleaseItem item) {
@@ -636,7 +616,7 @@ public class MainActivity extends Activity {
 	}
 
 	private void showNextNotification() {
-		if (isDestroying || isFinishing() || isDestroyed() || activeDialog != null || notificationQueue.isEmpty()) {
+		if (isActivityGone() || activeDialog != null || notificationQueue.isEmpty()) {
 			return;
 		}
 
