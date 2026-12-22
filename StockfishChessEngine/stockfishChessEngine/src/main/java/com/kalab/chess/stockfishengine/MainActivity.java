@@ -39,8 +39,6 @@ public class MainActivity extends Activity {
 
 	private static final String PREFS_NAME = "stockfish_prefs";
 	private static final String KEY_WELCOME_SHOWN = "welcome_shown";
-	private static final String KEY_LEGACY_LAST_RELEASE = "last_release_tag";
-	private static final String KEY_LEGACY_MIGRATED = "legacy_migrated";
 	private static final String KEY_LAST_STABLE_RELEASE = "last_stable_release_tag";
 	private static final String KEY_LAST_PRERELEASE = "last_prerelease_tag";
 	private static final String KEY_IGNORE_PRERELEASES = "ignore_prereleases";
@@ -769,11 +767,6 @@ public class MainActivity extends Activity {
 		if (prefs.getBoolean(KEY_WELCOME_SHOWN, false)) {
 			return;
 		}
-		// Existing users upgrading from the previous notification system should not see the first-install prompt.
-		if (prefs.contains(KEY_LEGACY_LAST_RELEASE)) {
-			prefs.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply();
-			return;
-		}
 
 		final Runnable markWelcomeShown = () -> prefs.edit().putBoolean(KEY_WELCOME_SHOWN, true).apply();
 
@@ -823,7 +816,9 @@ public class MainActivity extends Activity {
 		if (latestPrerelease != null) {
 			editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
 		}
-		editor.putBoolean(KEY_LEGACY_MIGRATED, true).apply();
+		if (latestStable != null || latestPrerelease != null) {
+			editor.apply();
+		}
 	}
 
 	private void checkNewReleaseNotifications(List<ReleaseItem> releases) {
@@ -852,30 +847,11 @@ public class MainActivity extends Activity {
 		SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 		String storedStable = prefs.getString(KEY_LAST_STABLE_RELEASE, null);
 		String storedPrerelease = prefs.getString(KEY_LAST_PRERELEASE, null);
-		String legacyTag = prefs.getString(KEY_LEGACY_LAST_RELEASE, null);
-		boolean legacyMigrated = prefs.getBoolean(KEY_LEGACY_MIGRATED, false);
 		boolean ignorePrereleases = prefs.getBoolean(KEY_IGNORE_PRERELEASES, false);
 
 		// First-ever launch: seed baselines silently so the user only sees the welcome notification.
-		if (storedStable == null && storedPrerelease == null && !legacyMigrated && legacyTag == null) {
+		if (storedStable == null && storedPrerelease == null) {
 			seedReleaseBaselines(prefs, latestStable, latestPrerelease);
-			return;
-		}
-
-		// One-time migration from the legacy single-key preference.
-		if (!legacyMigrated && legacyTag != null) {
-			seedReleaseBaselines(prefs, latestStable, latestPrerelease);
-
-			if (latestOverall.name != null && !latestOverall.name.isEmpty()
-					&& !legacyTag.equals(latestOverall.name)) {
-				if (latestOverall.prerelease) {
-					if (!ignorePrereleases) {
-						enqueuePrereleaseNotification(latestOverall);
-					}
-				} else {
-					enqueueStableReleaseNotification(latestOverall);
-				}
-			}
 			return;
 		}
 
