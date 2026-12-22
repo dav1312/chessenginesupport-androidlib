@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
         android:allowBackup="true"
@@ -32,6 +34,10 @@
             android:name="com.kalab.chess.stockfishengine.StockfishEngineProvider"
             android:authorities="org.stockfishchess.engine.StockfishEngineProvider"
             android:exported="true" />
+
+        <receiver
+            android:name="com.kalab.chess.stockfishengine.InstallResultReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

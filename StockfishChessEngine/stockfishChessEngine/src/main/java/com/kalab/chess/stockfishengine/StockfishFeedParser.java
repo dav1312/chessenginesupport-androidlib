@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,27 +20,19 @@ public class StockfishFeedParser {
     private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
     private static final int MAX_GUI_APPS = 20;
     private static final int MAX_GUI_LABEL_LENGTH = 100;
+    private static final int CONNECT_TIMEOUT_MS = 10000;
+    private static final int READ_TIMEOUT_MS = 10000;
+    private static final int MAX_REDIRECTS = 5;
 
     public static String fetchUrl(String urlString) throws IOException {
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(urlString);
-            if (!"https".equalsIgnoreCase(url.getProtocol())) {
-                throw new IOException("Only HTTPS URLs are allowed");
-            }
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(10000);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android; StockfishChessEngineApp)");
-
-            int responseCode = conn.getResponseCode();
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                throw new IOException("HTTP code " + responseCode);
-            }
-            if (!"https".equalsIgnoreCase(conn.getURL().getProtocol())) {
-                throw new IOException("Redirected to a non-HTTPS URL");
-            }
+            conn = HttpsConnectionHelper.openValidatedGet(
+                    urlString,
+                    UrlPolicy.ALLOWED_EXTERNAL_HOSTS,
+                    CONNECT_TIMEOUT_MS,
+                    READ_TIMEOUT_MS,
+                    MAX_REDIRECTS);
             if (conn.getContentLength() > MAX_RESPONSE_BYTES) {
                 throw new IOException("Response too large");
             }
@@ -96,6 +87,9 @@ public class StockfishFeedParser {
                             AssetItem asset = new AssetItem();
                             asset.name = assetName;
                             asset.browserDownloadUrl = optNonNullString(assetObj, "browser_download_url");
+                            asset.digest = optNonNullString(assetObj, "digest");
+                            asset.size = assetObj.isNull("size") ? 0L : assetObj.optLong("size", 0L);
+                            asset.contentType = optNonNullString(assetObj, "content_type");
                             release.assets.add(asset);
                         }
                     }

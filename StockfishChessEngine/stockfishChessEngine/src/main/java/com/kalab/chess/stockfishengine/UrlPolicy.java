@@ -15,7 +15,18 @@ public final class UrlPolicy {
             "stockfishchess.org", "www.stockfishchess.org", "official-stockfish.github.io",
             "discord.gg", "bsky.app", "x.com", "play.google.com", "f-droid.org")));
 
+    public static final Set<String> ALLOWED_DOWNLOAD_HOSTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")));
+
     private UrlPolicy() {
+    }
+
+    public static boolean isAllowedHost(String host, Set<String> allowedHosts) {
+        return host != null && !host.isEmpty() && allowedHosts.contains(host.toLowerCase(Locale.ROOT));
+    }
+
+    public static boolean isAllowedDownloadHost(String host) {
+        return isAllowedHost(host, ALLOWED_DOWNLOAD_HOSTS);
     }
 
     public static boolean isAllowedHttpsUrl(String url) {
@@ -26,7 +37,6 @@ public final class UrlPolicy {
         String scheme = uri.getScheme();
         String host = uri.getHost();
         return "https".equalsIgnoreCase(scheme)
-                && host != null
-                && ALLOWED_EXTERNAL_HOSTS.contains(host.toLowerCase(Locale.ROOT));
+                && isAllowedHost(host, ALLOWED_EXTERNAL_HOSTS);
     }
 }
