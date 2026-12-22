@@ -285,6 +285,59 @@ public class MainActivity extends Activity {
 		return true;
 	}
 
+	private LinearLayout.LayoutParams matchWrapParams(int topDp, int bottomDp) {
+		LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+				LinearLayout.LayoutParams.MATCH_PARENT,
+				LinearLayout.LayoutParams.WRAP_CONTENT
+		);
+		params.setMargins(0, dpToPx(topDp), 0, dpToPx(bottomDp));
+		return params;
+	}
+
+	private LinearLayout createItemCard() {
+		LinearLayout card = new LinearLayout(this);
+		card.setOrientation(LinearLayout.VERTICAL);
+		card.setLayoutParams(matchWrapParams(0, 12));
+		card.setBackgroundResource(R.drawable.item_card_bg);
+		int pad = dpToPx(12);
+		card.setPadding(pad, pad, pad, pad);
+		return card;
+	}
+
+	private TextView createTextView(String text, int color, int sizeSp, boolean bold,
+									LinearLayout.LayoutParams params) {
+		TextView view = new TextView(this);
+		view.setText(text);
+		view.setTextColor(color);
+		view.setTextSize(sizeSp);
+		if (bold) {
+			view.setTypeface(null, android.graphics.Typeface.BOLD);
+		}
+		view.setLayoutParams(params);
+		return view;
+	}
+
+	private Button createActionButton(String text, int bgRes, int textSizeSp, boolean bold,
+									  int padHDp, int padVDp, int topDp, int bottomDp, String url) {
+		Button button = new Button(this);
+		button.setText(text);
+		button.setAllCaps(false);
+		button.setTextColor(0xFFFFFFFF);
+		if (bold) {
+			button.setTypeface(null, android.graphics.Typeface.BOLD);
+		}
+		button.setTextSize(textSizeSp);
+		int left = padHDp < 0 ? button.getPaddingLeft() : dpToPx(padHDp);
+		int right = padHDp < 0 ? button.getPaddingRight() : dpToPx(padHDp);
+		button.setPadding(left, dpToPx(padVDp), right, dpToPx(padVDp));
+		button.setBackgroundResource(bgRes);
+		button.setBackgroundTintList(null);
+		button.setStateListAnimator(null);
+		button.setLayoutParams(matchWrapParams(topDp, bottomDp));
+		button.setOnClickListener(v -> openUrl(url));
+		return button;
+	}
+
 	private void renderGuiApps(List<GuiAppItem> apps) {
 		currentGuiApps = new ArrayList<>(apps);
 		containerGuiApps.removeAllViews();
@@ -294,31 +347,8 @@ public class MainActivity extends Activity {
 		}
 		containerGuiApps.setVisibility(View.VISIBLE);
 		for (final GuiAppItem app : apps) {
-			Button btnApp = new Button(this);
-			btnApp.setText(app.label);
-			btnApp.setAllCaps(false);
-			btnApp.setTextColor(0xFFFFFFFF);
-			btnApp.setTypeface(null, android.graphics.Typeface.BOLD);
-			btnApp.setTextSize(15);
-			btnApp.setPadding(
-					btnApp.getPaddingLeft(),
-					dpToPx(12),
-					btnApp.getPaddingRight(),
-					dpToPx(12)
-			);
-			btnApp.setBackgroundResource(R.drawable.button_primary);
-			btnApp.setBackgroundTintList(null);
-			btnApp.setStateListAnimator(null);
-
-			LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-					LinearLayout.LayoutParams.MATCH_PARENT,
-					LinearLayout.LayoutParams.WRAP_CONTENT
-			);
-			params.setMargins(0, 0, 0, dpToPx(10));
-			btnApp.setLayoutParams(params);
-
-			btnApp.setOnClickListener(v -> openUrl(app.url));
-			containerGuiApps.addView(btnApp);
+			containerGuiApps.addView(createActionButton(
+					app.label, R.drawable.button_primary, 15, true, -1, 12, 0, 10, app.url));
 		}
 	}
 
@@ -395,197 +425,80 @@ public class MainActivity extends Activity {
 	}
 
 	private View createReleaseView(final ReleaseItem item) {
-		LinearLayout card = new LinearLayout(this);
-		card.setOrientation(LinearLayout.VERTICAL);
-		LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-				LinearLayout.LayoutParams.MATCH_PARENT,
-				LinearLayout.LayoutParams.WRAP_CONTENT
-		);
-		cardParams.setMargins(0, 0, 0, dpToPx(12));
-		card.setLayoutParams(cardParams);
-		card.setBackgroundResource(R.drawable.item_card_bg);
-		card.setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12));
+		LinearLayout card = createItemCard();
 
 		// Header block
 		LinearLayout headerLayout = new LinearLayout(this);
 		headerLayout.setOrientation(LinearLayout.HORIZONTAL);
-		LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
-				LinearLayout.LayoutParams.MATCH_PARENT,
-				LinearLayout.LayoutParams.WRAP_CONTENT
-		);
-		headerLayout.setLayoutParams(headerParams);
-
-		TextView txtTitle = new TextView(this);
-		txtTitle.setText(item.name);
-		txtTitle.setTextColor(0xFF43AD6A);
-		txtTitle.setTextSize(16);
-		txtTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-		LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-				0,
-				LinearLayout.LayoutParams.WRAP_CONTENT,
-				1.0f
-		);
-		txtTitle.setLayoutParams(titleParams);
-		headerLayout.addView(txtTitle);
+		headerLayout.setLayoutParams(matchWrapParams(0, 0));
+		headerLayout.addView(createTextView(
+				item.name, COLOR_GREEN, 16, true,
+				new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
+		));
 
 		if (item.prerelease) {
-			TextView txtBadge = new TextView(this);
-			txtBadge.setText("Pre-release");
-			txtBadge.setTextColor(COLOR_PURPLE_TEXT);
-			txtBadge.setTextSize(12);
-			txtBadge.setTypeface(null, android.graphics.Typeface.BOLD);
+			TextView txtBadge = createTextView(
+					"Pre-release", COLOR_PURPLE_TEXT, 12, true,
+					new LinearLayout.LayoutParams(
+							LinearLayout.LayoutParams.WRAP_CONTENT,
+							LinearLayout.LayoutParams.WRAP_CONTENT
+					)
+			);
 			txtBadge.setPadding(dpToPx(6), dpToPx(2), dpToPx(6), dpToPx(2));
 			GradientDrawable badgeBg = new GradientDrawable();
 			badgeBg.setShape(GradientDrawable.RECTANGLE);
 			badgeBg.setColor(0x337E57C2);
 			badgeBg.setCornerRadius(dpToPx(4));
 			txtBadge.setBackground(badgeBg);
-			LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
-					LinearLayout.LayoutParams.WRAP_CONTENT,
-					LinearLayout.LayoutParams.WRAP_CONTENT
-			);
-			txtBadge.setLayoutParams(badgeParams);
 			headerLayout.addView(txtBadge);
 		}
 		card.addView(headerLayout);
 
 		// Published Date
-		TextView txtDate = new TextView(this);
 		String dateToShow = item.publishedAt;
 		if (dateToShow != null && dateToShow.length() >= 10) {
 			dateToShow = dateToShow.substring(0, 10);
 		}
-		txtDate.setText("Published: " + dateToShow);
-		txtDate.setTextColor(0xFF999999);
-		txtDate.setTextSize(12);
-		LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(
-				LinearLayout.LayoutParams.MATCH_PARENT,
-				LinearLayout.LayoutParams.WRAP_CONTENT
-		);
-		dateParams.setMargins(0, dpToPx(4), 0, dpToPx(8));
-		txtDate.setLayoutParams(dateParams);
-		card.addView(txtDate);
+		card.addView(createTextView("Published: " + dateToShow, 0xFF999999, 12, false, matchWrapParams(4, 8)));
 
 		// Body info
 		if (!item.body.isEmpty()) {
-			TextView txtBody = new TextView(this);
 			String bodySnippet = item.body.trim();
 			if (bodySnippet.length() > 200) {
 				bodySnippet = bodySnippet.substring(0, 200) + "...";
 			}
-			txtBody.setText(bodySnippet);
-			txtBody.setTextColor(0xFFCCCCCC);
-			txtBody.setTextSize(14);
-			LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-					LinearLayout.LayoutParams.MATCH_PARENT,
-					LinearLayout.LayoutParams.WRAP_CONTENT
-			);
-			bodyParams.setMargins(0, 0, 0, dpToPx(12));
-			txtBody.setLayoutParams(bodyParams);
-			card.addView(txtBody);
+			card.addView(createTextView(bodySnippet, 0xFFCCCCCC, 14, false, matchWrapParams(0, 12)));
 		}
 
 		// Quick Android download list
 		if (!item.assets.isEmpty()) {
-			TextView txtAssetsTitle = new TextView(this);
-			txtAssetsTitle.setText("Download Android Binaries:");
-			txtAssetsTitle.setTextColor(0xFFFFFFFF);
-			txtAssetsTitle.setTextSize(13);
-			txtAssetsTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-			LinearLayout.LayoutParams assetsTitleParams = new LinearLayout.LayoutParams(
-					LinearLayout.LayoutParams.MATCH_PARENT,
-					LinearLayout.LayoutParams.WRAP_CONTENT
-			);
-			assetsTitleParams.setMargins(0, 0, 0, dpToPx(6));
-			txtAssetsTitle.setLayoutParams(assetsTitleParams);
-			card.addView(txtAssetsTitle);
-
+			card.addView(createTextView("Download Android Binaries:", 0xFFFFFFFF, 13, true, matchWrapParams(0, 6)));
 			for (final AssetItem asset : item.assets) {
-				Button btnAsset = new Button(this);
-				btnAsset.setText(displayAssetName(asset.name));
-				btnAsset.setTextSize(13);
-				btnAsset.setTextColor(0xFFFFFFFF);
-				btnAsset.setAllCaps(false);
-				btnAsset.setPadding(dpToPx(8), dpToPx(8), dpToPx(8), dpToPx(8));
-				btnAsset.setBackgroundResource(R.drawable.button_primary);
-				btnAsset.setStateListAnimator(null);
-
-				LinearLayout.LayoutParams btnAssetParams = new LinearLayout.LayoutParams(
-						LinearLayout.LayoutParams.MATCH_PARENT,
-						LinearLayout.LayoutParams.WRAP_CONTENT
-				);
-				btnAssetParams.setMargins(0, 0, 0, dpToPx(6));
-				btnAsset.setLayoutParams(btnAssetParams);
-
-				btnAsset.setOnClickListener(v -> openUrl(asset.browserDownloadUrl));
-				card.addView(btnAsset);
+				card.addView(createActionButton(
+						displayAssetName(asset.name), R.drawable.button_primary, 13, false,
+						8, 8, 0, 6, asset.browserDownloadUrl));
 			}
 		}
 
 		// View Release button
-		Button btnView = new Button(this);
-		btnView.setText("View Release on GitHub");
-		btnView.setTextSize(13);
-		btnView.setTextColor(0xFFFFFFFF);
-		btnView.setAllCaps(false);
-		btnView.setPadding(dpToPx(8), dpToPx(8), dpToPx(8), dpToPx(8));
-		btnView.setBackgroundResource(R.drawable.button_secondary);
-		btnView.setStateListAnimator(null);
-
-		LinearLayout.LayoutParams btnViewParams = new LinearLayout.LayoutParams(
-				LinearLayout.LayoutParams.MATCH_PARENT,
-				LinearLayout.LayoutParams.WRAP_CONTENT
-		);
-		btnViewParams.setMargins(0, dpToPx(6), 0, 0);
-		btnView.setLayoutParams(btnViewParams);
-
-		btnView.setOnClickListener(v -> openUrl(item.htmlUrl));
-		card.addView(btnView);
+		card.addView(createActionButton(
+				"View Release on GitHub", R.drawable.button_secondary, 13, false,
+				8, 8, 6, 0, item.htmlUrl));
 
 		return card;
 	}
 
 	private View createBlogView(final BlogItem item) {
-		LinearLayout card = new LinearLayout(this);
-		card.setOrientation(LinearLayout.VERTICAL);
-		LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-				LinearLayout.LayoutParams.MATCH_PARENT,
-				LinearLayout.LayoutParams.WRAP_CONTENT
-		);
-		cardParams.setMargins(0, 0, 0, dpToPx(12));
-		card.setLayoutParams(cardParams);
-		card.setBackgroundResource(R.drawable.item_card_bg);
-		card.setPadding(dpToPx(12), dpToPx(12), dpToPx(12), dpToPx(12));
+		LinearLayout card = createItemCard();
 
 		// Title
-		TextView txtTitle = new TextView(this);
-		txtTitle.setText(item.title);
-		txtTitle.setTextColor(0xFFFFFFFF);
-		txtTitle.setTextSize(16);
-		txtTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-		LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-				LinearLayout.LayoutParams.MATCH_PARENT,
-				LinearLayout.LayoutParams.WRAP_CONTENT
-		);
-		txtTitle.setLayoutParams(titleParams);
-		card.addView(txtTitle);
+		card.addView(createTextView(item.title, 0xFFFFFFFF, 16, true, matchWrapParams(0, 0)));
 
 		// Date
-		TextView txtDate = new TextView(this);
-		txtDate.setText(item.pubDate);
-		txtDate.setTextColor(0xFF999999);
-		txtDate.setTextSize(12);
-		LinearLayout.LayoutParams dateParams = new LinearLayout.LayoutParams(
-				LinearLayout.LayoutParams.MATCH_PARENT,
-				LinearLayout.LayoutParams.WRAP_CONTENT
-		);
-		dateParams.setMargins(0, dpToPx(4), 0, dpToPx(8));
-		txtDate.setLayoutParams(dateParams);
-		card.addView(txtDate);
+		card.addView(createTextView(item.pubDate, 0xFF999999, 12, false, matchWrapParams(4, 8)));
 
 		// Snippet
 		if (!item.description.isEmpty()) {
-			TextView txtDesc = new TextView(this);
 			CharSequence htmlParsed;
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
 				htmlParsed = Html.fromHtml(item.description, Html.FROM_HTML_MODE_LEGACY);
@@ -597,37 +510,13 @@ public class MainActivity extends Activity {
 			if (cleanText.length() > 180) {
 				cleanText = cleanText.substring(0, 180) + "...";
 			}
-			txtDesc.setText(cleanText);
-			txtDesc.setTextColor(0xFFCCCCCC);
-			txtDesc.setTextSize(14);
-
-			LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(
-					LinearLayout.LayoutParams.MATCH_PARENT,
-					LinearLayout.LayoutParams.WRAP_CONTENT
-			);
-			descParams.setMargins(0, 0, 0, dpToPx(12));
-			txtDesc.setLayoutParams(descParams);
-			card.addView(txtDesc);
+			card.addView(createTextView(cleanText, 0xFFCCCCCC, 14, false, matchWrapParams(0, 12)));
 		}
 
 		// Button to post
-		Button btnRead = new Button(this);
-		btnRead.setText("Read Blog Post");
-		btnRead.setTextSize(13);
-		btnRead.setTextColor(0xFFFFFFFF);
-		btnRead.setAllCaps(false);
-		btnRead.setPadding(dpToPx(8), dpToPx(8), dpToPx(8), dpToPx(8));
-		btnRead.setBackgroundResource(R.drawable.button_secondary);
-		btnRead.setStateListAnimator(null);
-
-		LinearLayout.LayoutParams btnReadParams = new LinearLayout.LayoutParams(
-				LinearLayout.LayoutParams.MATCH_PARENT,
-				LinearLayout.LayoutParams.WRAP_CONTENT
-		);
-		btnRead.setLayoutParams(btnReadParams);
-
-		btnRead.setOnClickListener(v -> openUrl(resolveBlogLink(item.link)));
-		card.addView(btnRead);
+		card.addView(createActionButton(
+				"Read Blog Post", R.drawable.button_secondary, 13, false,
+				8, 8, 0, 0, resolveBlogLink(item.link)));
 
 		return card;
 	}
