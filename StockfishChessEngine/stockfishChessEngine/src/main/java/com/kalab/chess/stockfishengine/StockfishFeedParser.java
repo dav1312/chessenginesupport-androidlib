@@ -166,20 +166,20 @@ public class StockfishFeedParser {
                     if (currentItem != null) {
                         if ("item".equalsIgnoreCase(tagName)) {
                             items.add(currentItem);
-							currentItem = null;
-						} else if ("title".equalsIgnoreCase(tagName)) {
-							currentItem.title = text.trim();
-						} else if ("link".equalsIgnoreCase(tagName)) {
-							currentItem.link = text.trim();
-						} else if ("pubDate".equalsIgnoreCase(tagName)) {
-							currentItem.pubDate = text.trim();
-						} else if ("description".equalsIgnoreCase(tagName)) {
-							currentItem.description = text.trim();
-						}
+                            currentItem = null;
+                        } else if ("title".equalsIgnoreCase(tagName)) {
+                            currentItem.title = text.trim();
+                        } else if ("link".equalsIgnoreCase(tagName)) {
+                            currentItem.link = text.trim();
+                        } else if ("pubDate".equalsIgnoreCase(tagName)) {
+                            currentItem.pubDate = text.trim();
+                        } else if ("description".equalsIgnoreCase(tagName)) {
+                            currentItem.description = text.trim();
+                        }
                     }
                 }
                 eventType = parser.next();
-			}
+            }
         } catch (Exception e) {
             Log.e(TAG, "Error parsing RSS XML", e);
         }
