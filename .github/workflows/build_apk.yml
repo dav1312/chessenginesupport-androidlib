@@ -7,7 +7,7 @@ on:
 
 jobs:
   build-apk:
-    name: Build Debug APK
+    name: Build APK
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -43,34 +43,96 @@ jobs:
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
-      - name: Build Debug APK
+      - name: Configure signing
+        id: signing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_BASE64" ] || [ -n "$KEYSTORE_PASSWORD" ] || [ -n "$KEY_ALIAS" ] || [ -n "$KEY_PASSWORD" ]; then
+            if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "::error::Incomplete signing configuration: SIGNING_KEY, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD must all be set together."
+              exit 1
+            fi
+            echo "build_type=release" >> "$GITHUB_OUTPUT"
+            echo "apk_name=stockfish-chess-engine-release.apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Signing secrets are not set. Building with debug signature."
+            echo "build_type=debug" >> "$GITHUB_OUTPUT"
+            echo "apk_name=stockfish-chess-engine-debug.apk" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
         working-directory: StockfishChessEngine
         env:
+          BUILD_TYPE: ${{ steps.signing.outputs.build_type || 'debug' }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug \
-            -PversionName="$VERSION_NAME" \
-            -PversionCode="$VERSION_CODE"
+          if [ "$BUILD_TYPE" = "release" ]; then
+            ./gradlew --no-daemon assembleRelease \
+              -PversionName="$VERSION_NAME" \
+              -PversionCode="$VERSION_CODE"
+          else
+            ./gradlew --no-daemon assembleDebug \
+              -PversionName="$VERSION_NAME" \
+              -PversionCode="$VERSION_CODE"
+          fi
 
-      - name: Prepare and verify Debug APK
+      - name: Sign APK
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && steps.signing.outputs.build_type == 'release'
         env:
+          APK_NAME: ${{ steps.signing.outputs.apk_name }}
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${{ runner.temp }}/stockfish.keystore"
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" sign \
+            --ks "${{ runner.temp }}/stockfish.keystore" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out "./${APK_NAME}" \
+            "StockfishChessEngine/stockfishChessEngine/build/outputs/apk/release/stockfishChessEngine-release-unsigned.apk"
+
+      - name: Prepare Debug APK
+        if: steps.signing.outputs.build_type != 'release'
+        env:
+          APK_NAME: ${{ steps.signing.outputs.apk_name || 'stockfish-chess-engine-debug.apk' }}
+        run: |
+          set -euo pipefail
+          cp "StockfishChessEngine/stockfishChessEngine/build/outputs/apk/debug/stockfishChessEngine-debug.apk" "./${APK_NAME}"
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/stockfish.keystore"
+
+      - name: Verify APK
+        env:
+          APK_NAME: ${{ steps.signing.outputs.apk_name || 'stockfish-chess-engine-debug.apk' }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           set -euo pipefail
-          APK_OUT="./stockfish-chess-engine-debug.apk"
-          cp "StockfishChessEngine/stockfishChessEngine/build/outputs/apk/debug/stockfishChessEngine-debug.apk" "$APK_OUT"
+          APK_OUT="./${APK_NAME}"
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose "$APK_OUT"
           BADGING=$("${ANDROID_HOME}/build-tools/35.0.0/aapt2" dump badging "$APK_OUT")
           grep -Fq "versionCode='${VERSION_CODE}'" <<< "$BADGING" || { echo "APK versionCode mismatch (expected ${VERSION_CODE})" >&2; exit 1; }
           grep -Fq "versionName='${VERSION_NAME}'" <<< "$BADGING" || { echo "APK versionName mismatch (expected ${VERSION_NAME})" >&2; exit 1; }
           "${ANDROID_HOME}/build-tools/35.0.0/aapt2" dump resources "$APK_OUT" | grep -F "xml/enginelist" >/dev/null || { echo "APK is missing xml/enginelist resource" >&2; exit 1; }
 
-      - name: Upload Debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: stockfish-chess-engine-debug.apk
-          path: ./stockfish-chess-engine-debug.apk
+          name: ${{ steps.signing.outputs.apk_name || 'stockfish-chess-engine-debug.apk' }}
+          path: ./${{ steps.signing.outputs.apk_name || 'stockfish-chess-engine-debug.apk' }}
