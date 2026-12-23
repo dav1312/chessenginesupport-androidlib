@@ -167,6 +167,11 @@ public class ChessEngineResolver {
 			Log.w(TAG, "Skipping engine entry with missing filename or target in " + packageName);
 			return;
 		}
+		if (fileName.indexOf('/') >= 0 || fileName.indexOf('\0') >= 0
+				|| ".".equals(fileName) || "..".equals(fileName)) {
+			Log.w(TAG, "Skipping engine entry with invalid filename in " + packageName);
+			return;
+		}
 		String title = parser.getAttributeValue(null, "name");
 		String[] targets = targetSpecification.split("\\|");
 		for (String cpuTarget : targets) {
@@ -180,16 +185,25 @@ public class ChessEngineResolver {
 				}
 				try {
 					ApplicationInfo app = context.getPackageManager().getApplicationInfo(packageName, 0);
-					if (app.nativeLibraryDir == null) {
+					if (app.nativeLibraryDir == null || app.nativeLibraryDir.isEmpty()) {
 						Log.w(TAG, "Missing nativeLibraryDir for " + packageName);
 						return;
 					}
-					String enginePath = new File(app.nativeLibraryDir, fileName).getAbsolutePath();
+					File libDir = new File(app.nativeLibraryDir).getCanonicalFile();
+					File libFile = new File(libDir, fileName).getCanonicalFile();
+					if (!libDir.equals(libFile.getParentFile())) {
+						Log.w(TAG, "Skipping engine entry escaping nativeLibraryDir in " + packageName);
+						return;
+					}
+					String enginePath = libFile.getPath();
 					result.add(new ChessEngine(title, fileName, enginePath, authority,
 							packageName, versionCode, licenseCheckActivities
 							.get(packageName)));
 				} catch (NameNotFoundException e) {
 					Log.e(TAG, "Failed to read application info for " + packageName, e);
+				} catch (IOException e) {
+					Log.e(TAG, "Failed to resolve engine path for " + packageName, e);
+					return;
 				}
 			}
 		}
