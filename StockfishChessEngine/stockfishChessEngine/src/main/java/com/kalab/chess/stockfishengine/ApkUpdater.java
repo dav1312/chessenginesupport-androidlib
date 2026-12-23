@@ -106,6 +106,10 @@ public class ApkUpdater {
         return ReleaseStatus.OTHER;
     }
 
+    public static boolean isDevVersionName(String versionName) {
+        return versionName != null && DEV_PATTERN.matcher(versionName.trim()).matches();
+    }
+
     private static int compareStable(Matcher a, Matcher b) {
         int majCmp = Integer.compare(Integer.parseInt(a.group(1)), Integer.parseInt(b.group(1)));
         if (majCmp != 0) {

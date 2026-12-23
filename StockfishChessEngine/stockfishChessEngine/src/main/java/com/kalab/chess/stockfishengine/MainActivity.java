@@ -1137,6 +1137,21 @@ public class MainActivity extends Activity {
 		}
 	}
 
+	/**
+	 * Notify about a newer release in the channel the user installed from: dev builds are
+	 * offered the latest pre-release first, every other install the latest stable release.
+	 */
+	private void notifyIfInstalledIsOutdated(ReleaseItem latestStable, ReleaseItem latestPrerelease,
+											 String installedVersionName) {
+		if (ApkUpdater.isDevVersionName(installedVersionName)
+				&& latestPrerelease != null
+				&& !isInstalledOrOlder(latestPrerelease, installedVersionName)) {
+			enqueuePrereleaseNotification(latestPrerelease);
+		} else if (latestStable != null && !isInstalledOrOlder(latestStable, installedVersionName)) {
+			enqueueStableReleaseNotification(latestStable);
+		}
+	}
+
 	private boolean isInstalledOrOlder(ReleaseItem release, String installedVersionName) {
 		return ApkUpdater.compareReleaseToInstalled(installedVersionName, release)
 				!= ApkUpdater.ReleaseStatus.OTHER;
@@ -1170,9 +1185,10 @@ public class MainActivity extends Activity {
 		String storedPrerelease = prefs.getString(KEY_LAST_PRERELEASE, null);
 		boolean ignorePrereleases = prefs.getBoolean(KEY_IGNORE_PRERELEASES, false);
 
-		// First-ever launch: seed baselines silently so the user only sees the welcome notification.
+		// First-ever launch: seed baselines, and only notify if the installed version is already behind.
 		if (storedStable == null && storedPrerelease == null) {
 			seedReleaseBaselines(prefs, latestStable, latestPrerelease);
+			notifyIfInstalledIsOutdated(latestStable, latestPrerelease, installedVersionName);
 			return;
 		}
 
