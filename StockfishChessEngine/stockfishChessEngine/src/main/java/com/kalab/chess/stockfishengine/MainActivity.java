@@ -777,10 +777,11 @@ public class MainActivity extends Activity {
 				() -> StockfishFeedParser.parseReleasesJson(
 						StockfishFeedParser.fetchUrl("https://api.github.com/repos/official-stockfish/Stockfish/releases?per_page=2")),
 				releases -> {
+					String installedVersionName = getInstalledVersionName();
 					for (ReleaseItem item : releases) {
-						containerReleases.addView(createReleaseView(item));
+						containerReleases.addView(createReleaseView(item, installedVersionName));
 					}
-					checkNewReleaseNotifications(releases);
+					checkNewReleaseNotifications(releases, installedVersionName);
 				});
 	}
 
@@ -803,7 +804,7 @@ public class MainActivity extends Activity {
 		return name;
 	}
 
-	private View createReleaseView(final ReleaseItem item) {
+	private View createReleaseView(final ReleaseItem item, String installedVersionName) {
 		LinearLayout card = createItemCard();
 
 		// Header block
@@ -852,12 +853,29 @@ public class MainActivity extends Activity {
 		// In-app update button when a verifiable APK asset is present
 		final AssetItem updateApk = ApkUpdater.findBestApkAsset(item);
 		if (updateApk != null) {
-			Button btnUpdate = createActionButton(
-					"Update App (" + displayAssetName(updateApk.name) + ")",
-					item.prerelease ? R.drawable.button_purple : R.drawable.button_primary,
-					13, true, 8, 10, 0, 10, updateApk.browserDownloadUrl);
-			btnUpdate.setOnClickListener(v -> startApkUpdate(item, updateApk));
-			card.addView(btnUpdate);
+			ApkUpdater.ReleaseStatus status =
+					ApkUpdater.compareReleaseToInstalled(installedVersionName, item);
+			if (status == ApkUpdater.ReleaseStatus.INSTALLED
+					|| status == ApkUpdater.ReleaseStatus.OLDER) {
+				String label = status == ApkUpdater.ReleaseStatus.INSTALLED
+						? "Already Installed"
+						: "Older Version";
+				Button btnUpdate = createActionButton(
+						label, R.drawable.button_secondary, 13, true, 8, 10, 0, 10, "");
+				btnUpdate.setOnClickListener(null);
+				btnUpdate.setClickable(false);
+				btnUpdate.setEnabled(false);
+				btnUpdate.setAlpha(0.55f);
+				btnUpdate.setTextColor(0xFFAAAAAA);
+				card.addView(btnUpdate);
+			} else {
+				Button btnUpdate = createActionButton(
+						"Update App (" + displayAssetName(updateApk.name) + ")",
+						item.prerelease ? R.drawable.button_purple : R.drawable.button_primary,
+						13, true, 8, 10, 0, 10, updateApk.browserDownloadUrl);
+				btnUpdate.setOnClickListener(v -> startApkUpdate(item, updateApk));
+				card.addView(btnUpdate);
+			}
 		}
 
 		// Quick Android download list
@@ -1119,7 +1137,12 @@ public class MainActivity extends Activity {
 		}
 	}
 
-	private void checkNewReleaseNotifications(List<ReleaseItem> releases) {
+	private boolean isInstalledOrOlder(ReleaseItem release, String installedVersionName) {
+		return ApkUpdater.compareReleaseToInstalled(installedVersionName, release)
+				!= ApkUpdater.ReleaseStatus.OTHER;
+	}
+
+	private void checkNewReleaseNotifications(List<ReleaseItem> releases, String installedVersionName) {
 		if (releases == null || releases.isEmpty()) {
 			return;
 		}
@@ -1158,7 +1181,8 @@ public class MainActivity extends Activity {
 		boolean hasUpdates = false;
 		boolean notifiedStable = false;
 		if (latestStable != null && !latestStable.name.equals(storedStable)) {
-			if (storedStable != null || latestStable == latestOverall) {
+			if ((storedStable != null || latestStable == latestOverall)
+					&& !isInstalledOrOlder(latestStable, installedVersionName)) {
 				enqueueStableReleaseNotification(latestStable);
 				notifiedStable = true;
 			}
@@ -1169,7 +1193,8 @@ public class MainActivity extends Activity {
 		if (latestPrerelease != null && !latestPrerelease.name.equals(storedPrerelease)) {
 			boolean isTopRelease = latestPrerelease == latestOverall;
 			if (!ignorePrereleases && (!notifiedStable || isTopRelease)
-					&& (storedPrerelease != null || isTopRelease)) {
+					&& (storedPrerelease != null || isTopRelease)
+					&& !isInstalledOrOlder(latestPrerelease, installedVersionName)) {
 				enqueuePrereleaseNotification(latestPrerelease);
 			}
 			editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);

@@ -27,6 +27,8 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ApkUpdater {
 
@@ -38,6 +40,10 @@ public class ApkUpdater {
     private static final int MAX_REDIRECTS = 5;
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 30000;
+    private static final Pattern DEV_PATTERN =
+            Pattern.compile("^(?:stockfish[\\s_-]+)?dev-(\\d{8})-([0-9a-fA-F]+)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern STABLE_PATTERN =
+            Pattern.compile("^(?:sf_|stockfish[\\s_-]+)?(\\d+)(?:[._](\\d+))?$", Pattern.CASE_INSENSITIVE);
 
     public interface DownloadCallback {
         void onProgress(long bytesRead, long totalBytes);
@@ -59,6 +65,63 @@ public class ApkUpdater {
         public boolean isCancelled() {
             return cancelled.get();
         }
+    }
+
+    public enum ReleaseStatus {
+        INSTALLED,
+        OLDER,
+        OTHER
+    }
+
+    public static ReleaseStatus compareReleaseToInstalled(String installedVersionName, ReleaseItem release) {
+        if (installedVersionName == null || release == null) {
+            return ReleaseStatus.OTHER;
+        }
+        String installed = installedVersionName.trim();
+        String target = (release.tagName != null && !release.tagName.isEmpty())
+                ? release.tagName.trim()
+                : (release.name != null ? release.name.trim() : "");
+
+        Matcher instDev = DEV_PATTERN.matcher(installed);
+        Matcher tgtDev = DEV_PATTERN.matcher(target);
+        Matcher instStable = STABLE_PATTERN.matcher(installed);
+        Matcher tgtStable = STABLE_PATTERN.matcher(target);
+
+        if (instDev.matches() && tgtDev.matches()) {
+            if (instDev.group(2).equalsIgnoreCase(tgtDev.group(2))) {
+                return ReleaseStatus.INSTALLED;
+            }
+            return tgtDev.group(1).compareTo(instDev.group(1)) < 0
+                    ? ReleaseStatus.OLDER : ReleaseStatus.OTHER;
+        }
+        if (instStable.matches() && tgtStable.matches()) {
+            int cmp = compareStable(tgtStable, instStable);
+            return cmp == 0 ? ReleaseStatus.INSTALLED : (cmp < 0 ? ReleaseStatus.OLDER : ReleaseStatus.OTHER);
+        }
+        if (instDev.matches() && tgtStable.matches()) {
+            String pubDate = dateKey(release.publishedAt);
+            return pubDate != null && pubDate.compareTo(instDev.group(1)) < 0
+                    ? ReleaseStatus.OLDER : ReleaseStatus.OTHER;
+        }
+        return ReleaseStatus.OTHER;
+    }
+
+    private static int compareStable(Matcher a, Matcher b) {
+        int majCmp = Integer.compare(Integer.parseInt(a.group(1)), Integer.parseInt(b.group(1)));
+        if (majCmp != 0) {
+            return majCmp;
+        }
+        int minA = a.group(2) != null ? Integer.parseInt(a.group(2)) : 0;
+        int minB = b.group(2) != null ? Integer.parseInt(b.group(2)) : 0;
+        return Integer.compare(minA, minB);
+    }
+
+    private static String dateKey(String publishedAt) {
+        if (publishedAt == null || publishedAt.length() < 10) {
+            return null;
+        }
+        String key = publishedAt.substring(0, 10).replace("-", "");
+        return key.matches("\\d{8}") ? key : null;
     }
 
     public static AssetItem findBestApkAsset(ReleaseItem release) {

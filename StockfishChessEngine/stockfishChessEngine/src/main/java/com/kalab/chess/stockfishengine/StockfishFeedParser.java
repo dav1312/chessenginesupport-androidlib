@@ -69,9 +69,10 @@ public class StockfishFeedParser {
             for (int i = 0; i < array.length(); i++) {
                 JSONObject obj = array.getJSONObject(i);
                 ReleaseItem release = new ReleaseItem();
+                release.tagName = optNonNullString(obj, "tag_name");
                 release.name = optNonNullString(obj, "name");
                 if (release.name.isEmpty()) {
-                    release.name = optNonNullString(obj, "tag_name");
+                    release.name = release.tagName;
                 }
                 release.prerelease = obj.optBoolean("prerelease", false);
                 release.publishedAt = optNonNullString(obj, "published_at");

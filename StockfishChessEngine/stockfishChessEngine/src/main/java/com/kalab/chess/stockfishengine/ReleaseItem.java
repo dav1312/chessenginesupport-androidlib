@@ -5,6 +5,7 @@ import java.util.List;
 
 public class ReleaseItem {
     public String name = "";
+    public String tagName = "";
     public boolean prerelease = false;
     public String publishedAt = "";
     public String htmlUrl = "";
