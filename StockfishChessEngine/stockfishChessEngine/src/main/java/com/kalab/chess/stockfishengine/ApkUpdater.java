@@ -25,6 +25,7 @@ import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -32,8 +33,6 @@ public class ApkUpdater {
 
     private static final String TAG = "ApkUpdater";
     private static final String UPDATE_DIR_NAME = "updates";
-    private static final String APK_FILE_NAME = "stockfish-update.apk";
-    private static final String TMP_FILE_NAME = "stockfish-update.apk.tmp";
     private static final long MAX_APK_BYTES = 250L * 1024L * 1024L;
     private static final int MAX_REDIRECTS = 5;
     private static final int CONNECT_TIMEOUT_MS = 15000;
@@ -47,6 +46,10 @@ public class ApkUpdater {
                         String installedVersionName, long installedVersionCode);
         void onCancelled();
         void onError(String message);
+    }
+
+    public interface SessionCallback {
+        void onSessionCreated(int sessionId);
     }
 
     public static final class DownloadHandle {
@@ -158,16 +161,36 @@ public class ApkUpdater {
         }
     }
 
-    public static void cleanupUpdateCache(Context context) {
-        File dir = new File(context.getCacheDir(), UPDATE_DIR_NAME);
-        File[] files = dir.listFiles();
+    public static File resolveUpdateFile(Context context, String fileName) {
+        if (fileName == null || fileName.isEmpty() || fileName.indexOf('/') >= 0
+                || fileName.indexOf('\\') >= 0 || fileName.indexOf('\0') >= 0
+                || ".".equals(fileName) || "..".equals(fileName)) {
+            return null;
+        }
+        try {
+            File dir = new File(context.getCacheDir(), UPDATE_DIR_NAME).getCanonicalFile();
+            File file = new File(dir, fileName).getCanonicalFile();
+            return dir.equals(file.getParentFile()) ? file : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    public static void cleanupOrphanedFiles(Context context, String keepFileName) {
+        File[] files = new File(context.getCacheDir(), UPDATE_DIR_NAME).listFiles();
         if (files == null) {
             return;
         }
         for (File file : files) {
-            if (file.isFile() && !file.delete()) {
+            if (file.isFile() && !file.getName().equals(keepFileName) && !file.delete()) {
                 Log.w(TAG, "Failed to delete cached update file: " + file.getName());
             }
+        }
+    }
+
+    public static void deleteFile(File file) {
+        if (file != null && file.exists() && !file.delete()) {
+            Log.w(TAG, "Failed to delete file: " + file.getName());
         }
     }
 
@@ -182,6 +205,10 @@ public class ApkUpdater {
         executor.execute(new Runnable() {
             @Override
             public void run() {
+                if (handle.isCancelled()) {
+                    callback.onCancelled();
+                    return;
+                }
                 byte[] expectedDigest = parseSha256Digest(asset.digest);
                 if (expectedDigest == null) {
                     callback.onError("Release asset is missing a valid SHA-256 digest.");
@@ -192,15 +219,15 @@ public class ApkUpdater {
                     return;
                 }
 
-                cleanupUpdateCache(appContext);
                 File updateDir = new File(appContext.getCacheDir(), UPDATE_DIR_NAME);
                 if (!updateDir.exists() && !updateDir.mkdirs()) {
                     callback.onError("Unable to create update cache directory.");
                     return;
                 }
 
-                File tmpFile = new File(updateDir, TMP_FILE_NAME);
-                File apkFile = new File(updateDir, APK_FILE_NAME);
+                String downloadId = UUID.randomUUID().toString();
+                File tmpFile = new File(updateDir, downloadId + ".apk.tmp");
+                File apkFile = new File(updateDir, downloadId + ".apk");
                 HttpURLConnection conn = null;
 
                 try {
@@ -210,6 +237,10 @@ public class ApkUpdater {
                             CONNECT_TIMEOUT_MS,
                             READ_TIMEOUT_MS,
                             MAX_REDIRECTS);
+                    if (handle.isCancelled()) {
+                        callback.onCancelled();
+                        return;
+                    }
                     long contentLength = parseContentLength(conn);
                     long totalBytes = contentLength > 0 ? contentLength : asset.size;
                     if (contentLength > MAX_APK_BYTES) {
@@ -227,13 +258,13 @@ public class ApkUpdater {
                         int read;
                         while ((read = in.read(buffer)) != -1) {
                             if (handle.isCancelled()) {
-                                safeDelete(tmpFile);
+                                deleteFile(tmpFile);
                                 callback.onCancelled();
                                 return;
                             }
                             bytesRead += read;
                             if (bytesRead > MAX_APK_BYTES) {
-                                safeDelete(tmpFile);
+                                deleteFile(tmpFile);
                                 callback.onError("Downloaded APK exceeded the maximum allowed size.");
                                 return;
                             }
@@ -250,13 +281,13 @@ public class ApkUpdater {
                     }
 
                     if (handle.isCancelled()) {
-                        safeDelete(tmpFile);
+                        deleteFile(tmpFile);
                         callback.onCancelled();
                         return;
                     }
 
                     if (bytesRead == 0L) {
-                        safeDelete(tmpFile);
+                        deleteFile(tmpFile);
                         callback.onError("Downloaded APK file was empty.");
                         return;
                     }
@@ -265,26 +296,36 @@ public class ApkUpdater {
 
                     byte[] actualDigest = sha256.digest();
                     if (!MessageDigest.isEqual(expectedDigest, actualDigest)) {
-                        safeDelete(tmpFile);
+                        deleteFile(tmpFile);
                         callback.onError("SHA-256 checksum verification failed. The download may be corrupted or tampered with.");
                         return;
                     }
 
+                    if (handle.isCancelled()) {
+                        deleteFile(tmpFile);
+                        callback.onCancelled();
+                        return;
+                    }
                     if (apkFile.exists() && !apkFile.delete()) {
-                        safeDelete(tmpFile);
+                        deleteFile(tmpFile);
                         callback.onError("Unable to replace previous cached update file.");
                         return;
                     }
                     if (!tmpFile.renameTo(apkFile)) {
-                        safeDelete(tmpFile);
+                        deleteFile(tmpFile);
                         callback.onError("Unable to finalize downloaded APK file.");
                         return;
                     }
+                    if (handle.isCancelled()) {
+                        deleteFile(apkFile);
+                        callback.onCancelled();
+                        return;
+                    }
 
-                    verifyArchiveAndNotify(appContext, apkFile, callback);
+                    verifyArchiveAndNotify(appContext, apkFile, handle, callback);
                 } catch (Exception e) {
-                    safeDelete(tmpFile);
-                    safeDelete(apkFile);
+                    deleteFile(tmpFile);
+                    deleteFile(apkFile);
                     if (handle.isCancelled()) {
                         callback.onCancelled();
                     } else {
@@ -314,7 +355,13 @@ public class ApkUpdater {
         }
     }
 
-    private static void verifyArchiveAndNotify(Context context, File apkFile, DownloadCallback callback) {
+    private static void verifyArchiveAndNotify(Context context, File apkFile,
+                                               DownloadHandle handle, DownloadCallback callback) {
+        if (handle.isCancelled()) {
+            deleteFile(apkFile);
+            callback.onCancelled();
+            return;
+        }
         PackageManager pm = context.getPackageManager();
         String packageName = context.getPackageName();
         long signingFlag = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
@@ -328,20 +375,25 @@ public class ApkUpdater {
         try {
             installedInfo = getPackageInfoCompat(pm, packageName, signingFlag);
         } catch (PackageManager.NameNotFoundException e) {
-            safeDelete(apkFile);
+            deleteFile(apkFile);
             callback.onError("Unable to inspect currently installed app version.");
             return;
         }
 
         PackageInfo archiveInfo = getPackageArchiveInfoCompat(pm, apkFile.getAbsolutePath(), archiveSigningFlag);
+        if (handle.isCancelled()) {
+            deleteFile(apkFile);
+            callback.onCancelled();
+            return;
+        }
         if (archiveInfo == null) {
-            safeDelete(apkFile);
+            deleteFile(apkFile);
             callback.onError("Downloaded file is not a valid Android APK.");
             return;
         }
 
         if (!packageName.equals(archiveInfo.packageName)) {
-            safeDelete(apkFile);
+            deleteFile(apkFile);
             callback.onError("Downloaded APK package name does not match this app.");
             return;
         }
@@ -350,23 +402,23 @@ public class ApkUpdater {
             Set<String> installedSigners = getSignerDigests(installedInfo);
             Set<String> archiveSigners = getSignerDigests(archiveInfo);
             if (installedSigners == null) {
-                safeDelete(apkFile);
+                deleteFile(apkFile);
                 callback.onError("Unable to read signing certificate for installed app (SDK " + Build.VERSION.SDK_INT + ").");
                 return;
             }
             if (archiveSigners == null) {
-                safeDelete(apkFile);
+                deleteFile(apkFile);
                 callback.onError("Unable to read signing certificate for downloaded APK (SDK " + Build.VERSION.SDK_INT + ").");
                 return;
             }
             if (!installedSigners.equals(archiveSigners)) {
-                safeDelete(apkFile);
+                deleteFile(apkFile);
                 callback.onError("Downloaded APK signing certificate does not match this app.");
                 return;
             }
         } catch (Exception e) {
             Log.e(TAG, "Error verifying APK signature", e);
-            safeDelete(apkFile);
+            deleteFile(apkFile);
             callback.onError("Unable to verify APK signing certificate.");
             return;
         }
@@ -380,8 +432,13 @@ public class ApkUpdater {
                 ? archiveInfo.versionName
                 : String.valueOf(archiveVersionCode);
 
+        if (handle.isCancelled()) {
+            deleteFile(apkFile);
+            callback.onCancelled();
+            return;
+        }
         if (archiveVersionCode <= installedVersionCode) {
-            safeDelete(apkFile);
+            deleteFile(apkFile);
             callback.onNotNewer(archiveVersionName, archiveVersionCode, installedVersionName, installedVersionCode);
             return;
         }
@@ -389,7 +446,8 @@ public class ApkUpdater {
         callback.onReadyToInstall(apkFile, archiveVersionName, archiveVersionCode);
     }
 
-    public static void installApk(Context context, File apkFile) throws IOException {
+    public static void installApk(Context context, File apkFile, SessionCallback sessionCallback)
+            throws IOException {
         if (apkFile == null || !apkFile.isFile()) {
             throw new IOException("Update APK file is missing.");
         }
@@ -436,6 +494,9 @@ public class ApkUpdater {
             PendingIntent pendingIntent = PendingIntent.getBroadcast(
                     context, sessionId, callbackIntent, flags);
 
+            if (sessionCallback != null) {
+                sessionCallback.onSessionCreated(sessionId);
+            }
             session.commit(pendingIntent.getIntentSender());
             committed = true;
         } finally {
@@ -454,6 +515,9 @@ public class ApkUpdater {
                     session.close();
                 } catch (Exception ignored) {
                 }
+            }
+            if (committed) {
+                deleteFile(apkFile);
             }
         }
     }
@@ -533,11 +597,5 @@ public class ApkUpdater {
             out[i * 2 + 1] = hexChars[v & 0x0F];
         }
         return new String(out);
-    }
-
-    private static void safeDelete(File file) {
-        if (file != null && file.exists() && !file.delete()) {
-            Log.w(TAG, "Failed to delete file: " + file.getName());
-        }
     }
 }

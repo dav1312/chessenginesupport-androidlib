@@ -5,7 +5,6 @@ import org.stockfishchess.engine.R;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -31,14 +30,12 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 
 public class MainActivity extends Activity {
 
@@ -63,54 +60,26 @@ public class MainActivity extends Activity {
 	private final ExecutorService executor = Executors.newFixedThreadPool(3);
 	private final Deque<InAppNotification> notificationQueue = new ArrayDeque<>();
 	private Dialog activeDialog;
+	private DialogKind activeDialogKind = DialogKind.NONE;
 	private boolean isDestroying = false;
+	private boolean isResumed = false;
 
-	private ApkUpdater.DownloadHandle activeDownload;
-	private File pendingInstallApk;
-	private boolean isInstalling = false;
-
-	private final InstallResultReceiver.InstallListener installListener =
-			new InstallResultReceiver.InstallListener() {
-				@Override
-				public void onUserActionRequired(final Intent confirmIntent) {
-					runOnUiThread(() -> {
-						if (isActivityGone()) {
-							return;
-						}
-						dismissActiveDialog();
-						try {
-							startActivity(confirmIntent);
-						} catch (Exception e) {
-							Log.e("MainActivity", "Failed to launch installer confirmation", e);
-							showUpdateError("Unable to open Android's installer prompt.");
-						}
-					});
-				}
-
-				@Override
-				public void onInstallSuccess() {
-					runOnUiThread(() -> {
-						if (isActivityGone()) {
-							return;
-						}
-						pendingInstallApk = null;
-						dismissActiveDialog();
-						showInfoNotification("Update Complete", "Stockfish has been updated.");
-					});
-				}
-
-				@Override
-				public void onInstallFailure(final String message) {
-					runOnUiThread(() -> {
-						if (isActivityGone()) {
-							return;
-						}
-						pendingInstallApk = null;
-						dismissActiveDialog();
-						showUpdateError(message);
-					});
-				}
-			};
+	private enum DialogKind { NONE, PROGRESS, PERMISSION, CONFIRMATION, NOTIFICATION }
+	private UpdateCoordinator updateCoordinator;
+	private final UpdateCoordinator.Listener updateListener = new UpdateCoordinator.Listener() {
+		@Override public void onUpdate() { syncUpdateUi(); }
+		@Override public void onResult(boolean isError, String title, String message) {
+			if (isActivityGone()) {
+				return;
+			}
+			dismissUpdateDialog();
+			if (isError) {
+				showUpdateError(message);
+			} else {
+				showInfoNotification(title, message);
+			}
+		}
+	};
 
 	private LinearLayout containerGuiApps;
 	private List<GuiAppItem> currentGuiApps = new ArrayList<>();
@@ -171,10 +140,7 @@ public class MainActivity extends Activity {
 		super.onCreate(savedInstanceState);
 		setContentView(R.layout.activity_main);
 
-		InstallResultReceiver.setListener(installListener);
-		if (savedInstanceState == null) {
-			ApkUpdater.cleanupUpdateCache(this);
-		}
+		updateCoordinator = UpdateCoordinator.getInstance(this);
 
 		// Installed version display
 		TextView txtInstalledVersion = findViewById(R.id.txtInstalledVersion);
@@ -226,30 +192,47 @@ public class MainActivity extends Activity {
 	}
 
 	@Override
+	protected void onStart() {
+		super.onStart();
+		updateCoordinator.attach(updateListener);
+	}
+
+	@Override
+	protected void onResume() {
+		super.onResume();
+		isResumed = true;
+		updateCoordinator.onHostResumed(ApkUpdater.canRequestPackageInstalls(this));
+		syncUpdateUi();
+	}
+
+	@Override
+	protected void onPause() {
+		isResumed = false;
+		super.onPause();
+	}
+
+	@Override
+	protected void onStop() {
+		updateCoordinator.detach(updateListener);
+		super.onStop();
+	}
+
+	@Override
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
-		if (requestCode == REQUEST_CODE_INSTALL_PERMISSION) {
-			if (isActivityGone() || isInstalling) {
-				return;
-			}
-			if (pendingInstallApk != null && pendingInstallApk.exists()) {
-				if (ApkUpdater.canRequestPackageInstalls(this)) {
-					commitApkInstall(pendingInstallApk);
-				} else {
-					showInstallPermissionDialog(pendingInstallApk);
-				}
-			}
+		if (requestCode == REQUEST_CODE_INSTALL_PERMISSION && !isActivityGone()) {
+			updateCoordinator.onPermissionReturned(ApkUpdater.canRequestPackageInstalls(this));
+			syncUpdateUi();
 		}
 	}
 
 	@Override
 	protected void onDestroy() {
 		isDestroying = true;
-		if (activeDownload != null) {
-			activeDownload.cancel();
-			activeDownload = null;
+		if (isFinishing() && !isChangingConfigurations()) {
+			updateCoordinator.cancelDownload();
 		}
-		InstallResultReceiver.clearListener(installListener);
+		updateCoordinator.detach(updateListener);
 		notificationQueue.clear();
 		dismissActiveDialog();
 		super.onDestroy();
@@ -265,6 +248,7 @@ public class MainActivity extends Activity {
 	private void dismissDialog(Dialog dialog) {
 		if (activeDialog == dialog) {
 			activeDialog = null;
+			activeDialogKind = DialogKind.NONE;
 		}
 		dialog.setOnDismissListener(null);
 		if (dialog.isShowing()) {
@@ -362,228 +346,191 @@ public class MainActivity extends Activity {
 	}
 
 	private void startApkUpdate(final ReleaseItem release, final AssetItem apkAsset) {
-		if (activeDownload != null || isInstalling || isActivityGone()) {
+		if (isActivityGone()) {
 			return;
 		}
-		dismissActiveDialog();
+		updateCoordinator.startUpdate(release, apkAsset);
+		syncUpdateUi();
+	}
 
-		final Dialog progressDialog = new Dialog(this);
-		progressDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-		progressDialog.setContentView(R.layout.dialog_update_progress);
-		progressDialog.setCancelable(false);
-		progressDialog.setCanceledOnTouchOutside(false);
-		configureModalWindow(progressDialog);
+	private void dismissUpdateDialog() {
+		if (activeDialogKind == DialogKind.PROGRESS
+				|| activeDialogKind == DialogKind.PERMISSION
+				|| activeDialogKind == DialogKind.CONFIRMATION) {
+			dismissActiveDialog();
+		}
+	}
 
-		View card = progressDialog.findViewById(R.id.updateProgressCard);
-		int accentColor = release.prerelease ? COLOR_PURPLE : COLOR_GREEN;
-		int accentTextColor = release.prerelease ? COLOR_PURPLE_TEXT : COLOR_GREEN;
-		card.setBackground(createCardBackground(accentColor));
-
-		final TextView txtTitle = progressDialog.findViewById(R.id.txtUpdateTitle);
-		txtTitle.setText("Updating to " + release.name);
-		txtTitle.setTextColor(accentTextColor);
-		final TextView txtStatus = progressDialog.findViewById(R.id.txtUpdateStatus);
-		final ProgressBar progressBar = progressDialog.findViewById(R.id.progressUpdate);
-		final TextView txtDetail = progressDialog.findViewById(R.id.txtUpdateDetail);
-		final Button btnCancel = progressDialog.findViewById(R.id.btnUpdateCancel);
-		progressBar.setProgressTintList(ColorStateList.valueOf(accentColor));
-
-		if (apkAsset.size > 0) {
-			progressBar.setIndeterminate(false);
-			progressBar.setProgress(0);
-			txtDetail.setText("0% • " + Formatter.formatFileSize(this, 0L)
-					+ " / " + Formatter.formatFileSize(this, apkAsset.size));
-		} else {
-			progressBar.setIndeterminate(true);
-			txtDetail.setText("Starting download...");
+	private void syncUpdateUi() {
+		if (isActivityGone()) {
+			return;
+		}
+		UpdateCoordinator.Phase phase;
+		String releaseName, versionName;
+		boolean prerelease, awaitingPerm, sessionRestored, confirmLaunched;
+		long bytesRead, totalBytes;
+		int sessionId;
+		Intent confirmIntent;
+		synchronized (updateCoordinator) {
+			phase = updateCoordinator.phase;
+			releaseName = updateCoordinator.releaseName;
+			prerelease = updateCoordinator.prerelease;
+			bytesRead = updateCoordinator.bytesRead;
+			totalBytes = updateCoordinator.totalBytes;
+			versionName = updateCoordinator.versionName;
+			awaitingPerm = updateCoordinator.awaitingPermResult;
+			sessionId = updateCoordinator.activeSessionId;
+			sessionRestored = updateCoordinator.sessionRestored;
+			confirmIntent = updateCoordinator.confirmIntent;
+			confirmLaunched = updateCoordinator.confirmLaunched;
 		}
 
-		btnCancel.setOnClickListener(v -> {
-			if (activeDownload != null) {
-				btnCancel.setEnabled(false);
-				txtStatus.setText("Cancelling...");
-				activeDownload.cancel();
+		if (phase == UpdateCoordinator.Phase.IDLE) {
+			dismissUpdateDialog();
+			if (activeDialog == null) {
+				showNextNotification();
+			}
+		} else if (phase == UpdateCoordinator.Phase.AWAITING_PERMISSION) {
+			if (awaitingPerm) {
+				if (activeDialogKind == DialogKind.PERMISSION) {
+					dismissActiveDialog();
+				}
+			} else if (activeDialogKind != DialogKind.PERMISSION) {
+				showUpdateActionDialog(DialogKind.PERMISSION, prerelease, "Allow App Installs",
+						"Android requires permission for Stockfish to install downloaded updates. Enable \"Allow from this source\" and return here to finish updating.",
+						"Open Settings", () -> {
+							if (updateCoordinator.markOpeningSettings()) {
+								ApkUpdater.requestInstallPermission(MainActivity.this, REQUEST_CODE_INSTALL_PERMISSION);
+							} else {
+								updateCoordinator.attach(updateListener);
+							}
+						},
+						() -> { updateCoordinator.cancelPendingPermission(); syncUpdateUi(); });
+			}
+		} else if (phase == UpdateCoordinator.Phase.AWAITING_CONFIRMATION && confirmIntent != null) {
+			if (!confirmLaunched && isResumed) {
+				Intent intent = updateCoordinator.claimConfirmLaunch(sessionId);
+				if (intent != null) {
+					dismissUpdateDialog();
+					launchConfirmation(sessionId, intent);
+				}
+			} else if (confirmLaunched && activeDialogKind != DialogKind.CONFIRMATION) {
+				showUpdateActionDialog(DialogKind.CONFIRMATION, prerelease, "Confirm Update",
+						"Stockfish is ready to finish installing. Open the installer prompt to continue.",
+						"Continue", () -> launchConfirmation(sessionId, confirmIntent),
+						() -> { updateCoordinator.cancelSession(sessionId); syncUpdateUi(); });
+			} else if (!confirmLaunched) {
+				showProgressDialog(phase, releaseName, prerelease, bytesRead, totalBytes, versionName, sessionId, false);
+			}
+		} else {
+			showProgressDialog(phase, releaseName, prerelease, bytesRead, totalBytes, versionName, sessionId, sessionRestored);
+		}
+	}
+
+	private void launchConfirmation(int sessionId, Intent intent) {
+		try {
+			startActivity(intent);
+		} catch (Exception e) {
+			Log.e("MainActivity", "Failed to launch installer confirmation", e);
+			updateCoordinator.onConfirmLaunchFailed(sessionId);
+		}
+	}
+
+	private void showProgressDialog(UpdateCoordinator.Phase phase, String releaseName, boolean prerelease,
+									long bytesRead, long totalBytes, String versionName,
+									int sessionId, boolean sessionRestored) {
+		Dialog d = activeDialogKind == DialogKind.PROGRESS && activeDialog != null ? activeDialog : null;
+		if (d == null) {
+			dismissActiveDialog();
+			d = new Dialog(this);
+			d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+			d.setContentView(R.layout.dialog_update_progress);
+			d.setCancelable(false);
+			d.setCanceledOnTouchOutside(false);
+			configureModalWindow(d);
+			activeDialog = d;
+			activeDialogKind = DialogKind.PROGRESS;
+			d.show();
+		}
+		View card = d.findViewById(R.id.updateProgressCard);
+		TextView txtTitle = d.findViewById(R.id.txtUpdateTitle);
+		TextView txtStatus = d.findViewById(R.id.txtUpdateStatus);
+		ProgressBar bar = d.findViewById(R.id.progressUpdate);
+		TextView txtDetail = d.findViewById(R.id.txtUpdateDetail);
+		Button btnCancel = d.findViewById(R.id.btnUpdateCancel);
+
+		int accent = prerelease ? COLOR_PURPLE : COLOR_GREEN;
+		if (!Integer.valueOf(accent).equals(card.getTag())) {
+			card.setTag(accent);
+			card.setBackground(createCardBackground(accent));
+			txtTitle.setTextColor(prerelease ? COLOR_PURPLE_TEXT : COLOR_GREEN);
+			bar.setProgressTintList(ColorStateList.valueOf(accent));
+		}
+		txtTitle.setText(releaseName.isEmpty() ? "Updating Stockfish" : "Updating to " + releaseName);
+		if (phase == UpdateCoordinator.Phase.DOWNLOADING) {
+			txtStatus.setText("Downloading update...");
+			if (totalBytes > 0) {
+				int pct = (int) Math.min(100L, (bytesRead * 100L) / totalBytes);
+				bar.setIndeterminate(false);
+				bar.setProgress(pct);
+				txtDetail.setText(pct + "% • " + Formatter.formatFileSize(this, bytesRead)
+						+ " / " + Formatter.formatFileSize(this, totalBytes));
+			} else {
+				bar.setIndeterminate(true);
+				txtDetail.setText(bytesRead > 0 ? Formatter.formatFileSize(this, bytesRead) : "Starting download...");
+			}
+			btnCancel.setEnabled(true);
+			btnCancel.setOnClickListener(v -> { updateCoordinator.cancelDownload(); syncUpdateUi(); });
+		} else {
+			bar.setIndeterminate(true);
+			txtStatus.setText(phase == UpdateCoordinator.Phase.VERIFYING
+					? "Verifying checksum and signature..."
+					: (phase == UpdateCoordinator.Phase.AWAITING_CONFIRMATION
+						? "Waiting for installer confirmation..."
+						: (sessionRestored ? "An update installation is still pending." : "Starting installer...")));
+			txtDetail.setText(phase == UpdateCoordinator.Phase.VERIFYING ? "" : versionName);
+			btnCancel.setEnabled(phase == UpdateCoordinator.Phase.INSTALLING && sessionRestored);
+			btnCancel.setOnClickListener(btnCancel.isEnabled()
+					? v -> { updateCoordinator.cancelSession(sessionId); syncUpdateUi(); }
+					: null);
+		}
+	}
+
+	private void showUpdateActionDialog(DialogKind kind, boolean prerelease, String title, String message,
+										String primaryLabel, Runnable onPrimary, Runnable onCancel) {
+		dismissActiveDialog();
+		final Dialog dialog = new Dialog(this);
+		dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+		dialog.setContentView(R.layout.dialog_notification);
+		dialog.setCancelable(true);
+		dialog.setCanceledOnTouchOutside(true);
+		configureModalWindow(dialog);
+		dialog.findViewById(R.id.notificationCard).setBackground(createCardBackground(prerelease ? COLOR_PURPLE : COLOR_GREEN));
+		TextView txtTitle = dialog.findViewById(R.id.txtNotificationTitle);
+		txtTitle.setText(title);
+		txtTitle.setTextColor(prerelease ? COLOR_PURPLE_TEXT : COLOR_GREEN);
+		((TextView) dialog.findViewById(R.id.txtNotificationMessage)).setText(message);
+		final boolean[] handled = {false};
+		Button btnPrimary = dialog.findViewById(R.id.btnNotificationPrimary);
+		btnPrimary.setText(primaryLabel);
+		btnPrimary.setBackgroundResource(prerelease ? R.drawable.button_purple : R.drawable.button_primary);
+		btnPrimary.setOnClickListener(v -> { handled[0] = true; dismissDialog(dialog); onPrimary.run(); });
+		Button btnSecondary = dialog.findViewById(R.id.btnNotificationSecondary);
+		btnSecondary.setVisibility(View.VISIBLE);
+		btnSecondary.setText("Cancel");
+		btnSecondary.setOnClickListener(v -> { handled[0] = true; dismissDialog(dialog); onCancel.run(); });
+		dialog.setOnDismissListener(d -> {
+			if (activeDialog == dialog) {
+				activeDialog = null;
+				activeDialogKind = DialogKind.NONE;
+			}
+			if (!handled[0]) {
+				onCancel.run();
 			}
 		});
-
-		activeDialog = progressDialog;
-		progressDialog.show();
-
-		activeDownload = ApkUpdater.downloadAndVerify(this, executor, apkAsset,
-				new ApkUpdater.DownloadCallback() {
-					@Override
-					public void onProgress(final long bytesRead, final long totalBytes) {
-						runOnUiThread(() -> {
-							if (isActivityGone() || activeDialog != progressDialog) {
-								return;
-							}
-							if (totalBytes > 0) {
-								int percent = (int) Math.min(100L, (bytesRead * 100L) / totalBytes);
-								progressBar.setIndeterminate(false);
-								progressBar.setProgress(percent);
-								txtDetail.setText(percent + "% • "
-										+ Formatter.formatFileSize(MainActivity.this, bytesRead)
-										+ " / "
-										+ Formatter.formatFileSize(MainActivity.this, totalBytes));
-							} else {
-								progressBar.setIndeterminate(true);
-								txtDetail.setText(Formatter.formatFileSize(MainActivity.this, bytesRead));
-							}
-						});
-					}
-
-					@Override
-					public void onVerifying() {
-						runOnUiThread(() -> {
-							if (isActivityGone() || activeDialog != progressDialog) {
-								return;
-							}
-							btnCancel.setEnabled(false);
-							progressBar.setIndeterminate(true);
-							txtStatus.setText("Verifying checksum and signature...");
-							txtDetail.setText("");
-						});
-					}
-
-					@Override
-					public void onReadyToInstall(final File apkFile, final String versionName, final long versionCode) {
-						runOnUiThread(() -> {
-							activeDownload = null;
-							if (isActivityGone()) {
-								return;
-							}
-							pendingInstallApk = apkFile;
-							if (ApkUpdater.canRequestPackageInstalls(MainActivity.this)) {
-								txtStatus.setText("Starting installer...");
-								txtDetail.setText(versionName);
-								commitApkInstall(apkFile);
-							} else {
-								dismissActiveDialog();
-								showInstallPermissionDialog(apkFile);
-							}
-						});
-					}
-
-					@Override
-					public void onNotNewer(final String downloadedVersionName, final long downloadedVersionCode,
-										   final String installedVersionName, final long installedVersionCode) {
-						runOnUiThread(() -> {
-							activeDownload = null;
-							if (isActivityGone()) {
-								return;
-							}
-							dismissActiveDialog();
-							showInfoNotification(
-									"Already Up to Date",
-									"This release (" + downloadedVersionName + ") is not newer than your installed version (" + installedVersionName + ")."
-							);
-						});
-					}
-
-					@Override
-					public void onCancelled() {
-						runOnUiThread(() -> {
-							activeDownload = null;
-							if (isActivityGone()) {
-								return;
-							}
-							dismissActiveDialog();
-							showNextNotification();
-						});
-					}
-
-					@Override
-					public void onError(final String message) {
-						runOnUiThread(() -> {
-							activeDownload = null;
-							if (isActivityGone()) {
-								return;
-							}
-							dismissActiveDialog();
-							showUpdateError(message);
-						});
-					}
-				});
-	}
-
-	private void commitApkInstall(final File apkFile) {
-		if (isActivityGone() || isInstalling) {
-			return;
-		}
-		if (executor.isShutdown()) {
-			Log.w("MainActivity", "Cannot start installer: executor is shut down");
-			return;
-		}
-
-		final Context appContext = getApplicationContext();
-		isInstalling = true;
-		try {
-			executor.execute(() -> {
-				try {
-					ApkUpdater.installApk(appContext, apkFile);
-					runOnUiThread(() -> isInstalling = false);
-				} catch (SecurityException e) {
-					Log.w("MainActivity", "Missing permission to install package", e);
-					final boolean canInstall = ApkUpdater.canRequestPackageInstalls(appContext);
-					if (canInstall) {
-						ApkUpdater.cleanupUpdateCache(appContext);
-					}
-					runOnUiThread(() -> {
-						isInstalling = false;
-						if (canInstall) {
-							pendingInstallApk = null;
-						}
-						if (isActivityGone()) {
-							return;
-						}
-						dismissActiveDialog();
-						if (!canInstall) {
-							showInstallPermissionDialog(apkFile);
-						} else {
-							showUpdateError("Permission denied while starting the installer.");
-						}
-					});
-				} catch (Exception e) {
-					Log.e("MainActivity", "Failed to commit package installer session", e);
-					ApkUpdater.cleanupUpdateCache(appContext);
-					runOnUiThread(() -> {
-						isInstalling = false;
-						pendingInstallApk = null;
-						if (isActivityGone()) {
-							return;
-						}
-						dismissActiveDialog();
-						showUpdateError("Unable to start installation: " + e.getMessage());
-					});
-				}
-			});
-		} catch (RejectedExecutionException e) {
-			isInstalling = false;
-			Log.w("MainActivity", "Installer task rejected by executor", e);
-			if (!isActivityGone()) {
-				dismissActiveDialog();
-				showUpdateError("Unable to start installation. Please try again.");
-			}
-		}
-	}
-
-	private void showInstallPermissionDialog(final File apkFile) {
-		enqueueNotificationFirst(new InAppNotification(
-				NotificationType.GREEN,
-				"Allow App Installs",
-				"Android requires permission for Stockfish to install downloaded updates. Enable \"Allow from this source\" and return here to finish updating.",
-				"Open Settings",
-				() -> ApkUpdater.requestInstallPermission(MainActivity.this, REQUEST_CODE_INSTALL_PERMISSION),
-				"Cancel",
-				() -> {
-					pendingInstallApk = null;
-					ApkUpdater.cleanupUpdateCache(MainActivity.this);
-				},
-				() -> {
-					pendingInstallApk = null;
-					ApkUpdater.cleanupUpdateCache(MainActivity.this);
-				}
-		));
+		activeDialog = dialog;
+		activeDialogKind = kind;
+		dialog.show();
 	}
 
 	private void showInfoNotification(String title, String message) {
@@ -703,7 +650,7 @@ public class MainActivity extends Activity {
 		button.setAllCaps(false);
 		button.setTextColor(0xFFFFFFFF);
 		if (bold) {
-			button.setTypeface(null, android.graphics.Typeface.BOLD);
+			viewBold(button);
 		}
 		button.setTextSize(textSizeSp);
 		int left = padHDp < 0 ? button.getPaddingLeft() : dpToPx(padHDp);
@@ -715,6 +662,10 @@ public class MainActivity extends Activity {
 		button.setLayoutParams(matchWrapParams(topDp, bottomDp));
 		button.setOnClickListener(v -> openUrl(url));
 		return button;
+	}
+
+	private void viewBold(Button button) {
+		button.setTypeface(null, android.graphics.Typeface.BOLD);
 	}
 
 	private void renderGuiApps(List<GuiAppItem> apps) {
@@ -1013,6 +964,7 @@ public class MainActivity extends Activity {
 		dialog.setOnDismissListener(d -> {
 			if (activeDialog == dialog) {
 				activeDialog = null;
+				activeDialogKind = DialogKind.NONE;
 			}
 			if (!buttonHandled[0] && notification.onCancel != null) {
 				notification.onCancel.run();
@@ -1023,6 +975,7 @@ public class MainActivity extends Activity {
 		});
 
 		activeDialog = dialog;
+		activeDialogKind = DialogKind.NOTIFICATION;
 		dialog.show();
 	}
 

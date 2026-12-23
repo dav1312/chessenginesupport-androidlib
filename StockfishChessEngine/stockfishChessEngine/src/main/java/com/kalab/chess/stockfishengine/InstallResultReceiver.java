@@ -7,78 +7,32 @@ import android.content.pm.PackageInstaller;
 import android.os.Build;
 import android.util.Log;
 
-import java.lang.ref.WeakReference;
-
 public class InstallResultReceiver extends BroadcastReceiver {
 
     public static final String ACTION_INSTALL_RESULT = "org.stockfishchess.engine.ACTION_INSTALL_RESULT";
     private static final String TAG = "InstallResultReceiver";
-
-    public interface InstallListener {
-        void onUserActionRequired(Intent confirmIntent);
-        void onInstallSuccess();
-        void onInstallFailure(String message);
-    }
-
-    private static WeakReference<InstallListener> listenerRef = new WeakReference<>(null);
-
-    public static void setListener(InstallListener listener) {
-        listenerRef = new WeakReference<>(listener);
-    }
-
-    public static void clearListener(InstallListener listener) {
-        InstallListener current = listenerRef.get();
-        if (current == listener) {
-            listenerRef = new WeakReference<>(null);
-        }
-    }
 
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null || !ACTION_INSTALL_RESULT.equals(intent.getAction())) {
             return;
         }
-
+        int sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, UpdateCoordinator.INVALID_SESSION_ID);
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, Integer.MIN_VALUE);
         String statusMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-        InstallListener listener = listenerRef.get();
+        UpdateCoordinator coordinator = UpdateCoordinator.getInstance(context);
 
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            Intent confirmIntent = getConfirmIntent(intent);
-            if (confirmIntent == null) {
-                ApkUpdater.cleanupUpdateCache(context);
-                if (listener != null) {
-                    listener.onInstallFailure("System installer did not provide a confirmation prompt.");
-                }
-                return;
-            }
-            if (listener != null) {
-                listener.onUserActionRequired(confirmIntent);
-            } else {
-                try {
-                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    context.startActivity(confirmIntent);
-                } catch (Exception e) {
-                    Log.w(TAG, "Unable to launch installer confirmation outside foreground", e);
-                }
-            }
+            coordinator.onPendingUserAction(sessionId, getConfirmIntent(intent));
             return;
         }
-
-        ApkUpdater.cleanupUpdateCache(context);
-
         if (status == PackageInstaller.STATUS_SUCCESS) {
-            if (listener != null) {
-                listener.onInstallSuccess();
-            }
+            coordinator.onInstallFinished(sessionId, false, "Update Complete", "Stockfish has been updated.");
             return;
         }
-
         String error = describeFailure(status, statusMessage);
-        Log.w(TAG, "Package install failed: status=" + status + ", message=" + statusMessage);
-        if (listener != null) {
-            listener.onInstallFailure(error);
-        }
+        Log.w(TAG, "Package install failed: sessionId=" + sessionId + ", status=" + status + ", message=" + statusMessage);
+        coordinator.onInstallFinished(sessionId, true, "Update Failed", error);
     }
 
     @SuppressWarnings("deprecation")
