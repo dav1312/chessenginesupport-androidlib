@@ -865,7 +865,7 @@ public class MainActivity extends Activity {
 			card.addView(createTextView("Download Android Binaries:", 0xFFFFFFFF, 13, true, matchWrapParams(0, 6)));
 			for (final AssetItem asset : item.assets) {
 				card.addView(createActionButton(
-						displayAssetName(asset.name), R.drawable.button_primary, 13, false,
+						displayAssetName(asset.name), R.drawable.button_secondary, 13, false,
 						8, 8, 0, 6, asset.browserDownloadUrl));
 			}
 		}
