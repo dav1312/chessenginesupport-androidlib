@@ -37,7 +37,7 @@ public class ApkUpdater {
     private static final String UPDATE_FILE_PREFIX = "stockfish-update-";
     private static final String TMP_FILE_SUFFIX = ".tmp";
     private static final String APK_FILE_SUFFIX = ".apk";
-    private static final long MAX_APK_BYTES = 250L * 1024L * 1024L;
+    private static final long MAX_APK_BYTES = 512L * 1024L * 1024L;
     private static final int MAX_REDIRECTS = 5;
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 30000;
@@ -291,6 +291,7 @@ public class ApkUpdater {
                     long contentLength = parseContentLength(conn);
                     long totalBytes = contentLength > 0 ? contentLength : asset.size;
                     if (contentLength > MAX_APK_BYTES) {
+                        safeDelete(tmpFile);
                         callback.onError("Release APK exceeds the maximum allowed size.");
                         return;
                     }
