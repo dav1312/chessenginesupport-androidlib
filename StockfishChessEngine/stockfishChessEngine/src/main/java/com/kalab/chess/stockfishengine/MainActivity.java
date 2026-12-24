@@ -1145,17 +1145,21 @@ public class MainActivity extends Activity {
 	}
 
 	/**
-	 * Notify about a newer release in the channel the user installed from: dev builds are
-	 * offered the latest pre-release first, every other install the latest stable release.
+	 * Notify about a release newer than the installed version: dev builds are offered the newest
+	 * release, pre-release or stable, every other install the latest stable release.
 	 */
 	private void notifyIfInstalledIsOutdated(ReleaseItem latestStable, ReleaseItem latestPrerelease,
-											 String installedVersionName) {
-		if (ApkUpdater.isDevVersionName(installedVersionName)
-				&& latestPrerelease != null
-				&& !isInstalledOrOlder(latestPrerelease, installedVersionName)) {
-			enqueuePrereleaseNotification(latestPrerelease);
-		} else if (latestStable != null && !isInstalledOrOlder(latestStable, installedVersionName)) {
-			enqueueStableReleaseNotification(latestStable);
+											 ReleaseItem newest, String installedVersionName) {
+		ReleaseItem offer = ApkUpdater.isDevVersionName(installedVersionName) && latestPrerelease == newest
+				? latestPrerelease
+				: latestStable;
+		if (offer == null || isInstalledOrOlder(offer, installedVersionName)) {
+			return;
+		}
+		if (offer.prerelease) {
+			enqueuePrereleaseNotification(offer);
+		} else {
+			enqueueStableReleaseNotification(offer);
 		}
 	}
 
@@ -1208,7 +1212,7 @@ public class MainActivity extends Activity {
 
 		// First launch: only notify if the installed version is already behind.
 		if (savedStable == null && savedPrerelease == null) {
-			notifyIfInstalledIsOutdated(latestStable, latestPrerelease, installedVersionName);
+			notifyIfInstalledIsOutdated(latestStable, latestPrerelease, newest, installedVersionName);
 			return;
 		}
 
