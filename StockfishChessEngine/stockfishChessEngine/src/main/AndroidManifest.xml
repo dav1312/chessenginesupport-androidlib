@@ -16,6 +16,7 @@
         tools:replace="android:extractNativeLibs" >
         <activity
             android:name="com.kalab.chess.stockfishengine.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden"
             android:exported="true" >
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

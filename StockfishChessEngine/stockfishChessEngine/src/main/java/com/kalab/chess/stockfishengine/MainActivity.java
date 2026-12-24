@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -234,6 +235,16 @@ public class MainActivity extends Activity {
 		startFetchGuiApps();
 		startFetchReleases();
 		startFetchBlog();
+	}
+
+	@Override
+	public void onConfigurationChanged(Configuration newConfig) {
+		super.onConfigurationChanged(newConfig);
+		// The activity is kept alive on rotation (see configChanges in the manifest) so that an
+		// update download and its dialogs survive; resize the open dialog to the new screen width.
+		if (activeDialog != null) {
+			configureModalWindow(activeDialog);
+		}
 	}
 
 	@Override

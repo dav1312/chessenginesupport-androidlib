@@ -34,8 +34,9 @@ public class ApkUpdater {
 
     private static final String TAG = "ApkUpdater";
     private static final String UPDATE_DIR_NAME = "updates";
-    private static final String APK_FILE_NAME = "stockfish-update.apk";
-    private static final String TMP_FILE_NAME = "stockfish-update.apk.tmp";
+    private static final String UPDATE_FILE_PREFIX = "stockfish-update-";
+    private static final String TMP_FILE_SUFFIX = ".tmp";
+    private static final String APK_FILE_SUFFIX = ".apk";
     private static final long MAX_APK_BYTES = 250L * 1024L * 1024L;
     private static final int MAX_REDIRECTS = 5;
     private static final int CONNECT_TIMEOUT_MS = 15000;
@@ -266,8 +267,18 @@ public class ApkUpdater {
                     return;
                 }
 
-                File tmpFile = new File(updateDir, TMP_FILE_NAME);
-                File apkFile = new File(updateDir, APK_FILE_NAME);
+                // Unique names per download, so a cancelled download that is still winding down
+                // can never delete or overwrite the files of a newer one.
+                File tmpFile;
+                try {
+                    tmpFile = File.createTempFile(UPDATE_FILE_PREFIX, TMP_FILE_SUFFIX, updateDir);
+                } catch (IOException e) {
+                    callback.onError("Unable to create update file.");
+                    return;
+                }
+                String baseName = tmpFile.getName().substring(
+                        0, tmpFile.getName().length() - TMP_FILE_SUFFIX.length());
+                File apkFile = new File(updateDir, baseName + APK_FILE_SUFFIX);
                 HttpURLConnection conn = null;
 
                 try {
