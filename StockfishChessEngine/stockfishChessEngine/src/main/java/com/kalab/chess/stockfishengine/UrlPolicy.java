@@ -25,10 +25,6 @@ public final class UrlPolicy {
         return host != null && !host.isEmpty() && allowedHosts.contains(host.toLowerCase(Locale.ROOT));
     }
 
-    public static boolean isAllowedDownloadHost(String host) {
-        return isAllowedHost(host, ALLOWED_DOWNLOAD_HOSTS);
-    }
-
     public static boolean isAllowedHttpsUrl(String url) {
         if (url == null || url.isEmpty()) {
             return false;
