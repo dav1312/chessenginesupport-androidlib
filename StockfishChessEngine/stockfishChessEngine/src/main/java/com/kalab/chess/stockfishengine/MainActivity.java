@@ -644,14 +644,7 @@ public class MainActivity extends Activity {
 
 	private List<GuiAppItem> loadInitialGuiApps() {
 		SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-		String cachedJson = prefs.getString(KEY_CACHED_GUI_APPS_JSON, null);
-		if (cachedJson != null) {
-			List<GuiAppItem> cachedApps = StockfishFeedParser.parseGuiAppsJson(cachedJson);
-			if (!cachedApps.isEmpty()) {
-				return cachedApps;
-			}
-		}
-		return new ArrayList<>();
+		return StockfishFeedParser.parseGuiAppsJson(prefs.getString(KEY_CACHED_GUI_APPS_JSON, null));
 	}
 
 	private void startFetchGuiApps() {
@@ -667,11 +660,8 @@ public class MainActivity extends Activity {
 					if (isActivityGone()) {
 						return;
 					}
-					SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-					String cachedJson = prefs.getString(KEY_CACHED_GUI_APPS_JSON, null);
-					if (!json.equals(cachedJson)) {
-						prefs.edit().putString(KEY_CACHED_GUI_APPS_JSON, json).apply();
-					}
+					getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+							.putString(KEY_CACHED_GUI_APPS_JSON, json).apply();
 					if (!sameGuiApps(currentGuiApps, apps)) {
 						renderGuiApps(apps);
 					}
