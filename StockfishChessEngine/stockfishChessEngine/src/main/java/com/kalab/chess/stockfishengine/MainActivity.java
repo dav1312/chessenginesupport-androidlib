@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
 
 	private static final String GUI_APPS_URL = "https://stockfishchess.org/api/android-guis.json";
 	private static final int REQUEST_CODE_INSTALL_PERMISSION = 1001;
+	private static final String STATE_PENDING_INSTALL_APK = "pendingInstallApk";
 
 	private static final int COLOR_CARD_BG = 0xFF242429;
 	private static final int COLOR_GREEN = 0xFF43AD6A;
@@ -174,6 +175,16 @@ public class MainActivity extends Activity {
 		InstallResultReceiver.setListener(installListener);
 		if (savedInstanceState == null) {
 			ApkUpdater.cleanupUpdateCache(this);
+		} else {
+			// The system may recreate the activity (or restart the process) while the user is in
+			// the "Allow from this source" settings screen; keep the verified APK waiting to install.
+			String pendingPath = savedInstanceState.getString(STATE_PENDING_INSTALL_APK);
+			if (pendingPath != null) {
+				File pendingApk = new File(pendingPath);
+				if (pendingApk.isFile()) {
+					pendingInstallApk = pendingApk;
+				}
+			}
 		}
 
 		// Installed version display
@@ -223,6 +234,14 @@ public class MainActivity extends Activity {
 		startFetchGuiApps();
 		startFetchReleases();
 		startFetchBlog();
+	}
+
+	@Override
+	protected void onSaveInstanceState(Bundle outState) {
+		super.onSaveInstanceState(outState);
+		if (pendingInstallApk != null) {
+			outState.putString(STATE_PENDING_INSTALL_APK, pendingInstallApk.getAbsolutePath());
+		}
 	}
 
 	@Override
