@@ -1144,19 +1144,6 @@ public class MainActivity extends Activity {
 		));
 	}
 
-	private void seedReleaseBaselines(SharedPreferences prefs, ReleaseItem latestStable, ReleaseItem latestPrerelease) {
-		SharedPreferences.Editor editor = prefs.edit();
-		if (latestStable != null) {
-			editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
-		}
-		if (latestPrerelease != null) {
-			editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
-		}
-		if (latestStable != null || latestPrerelease != null) {
-			editor.apply();
-		}
-	}
-
 	/**
 	 * Notify about a newer release in the channel the user installed from: dev builds are
 	 * offered the latest pre-release first, every other install the latest stable release.
@@ -1177,68 +1164,64 @@ public class MainActivity extends Activity {
 				!= ApkUpdater.ReleaseStatus.OTHER;
 	}
 
-	private void checkNewReleaseNotifications(List<ReleaseItem> releases, String installedVersionName) {
-		if (releases == null || releases.isEmpty()) {
-			return;
-		}
-
-		ReleaseItem latestOverall = releases.get(0);
-		ReleaseItem latestStable = null;
-		ReleaseItem latestPrerelease = null;
+	private static ReleaseItem latestRelease(List<ReleaseItem> releases, boolean prerelease) {
 		for (ReleaseItem item : releases) {
-			if (item.name == null || item.name.isEmpty()) {
-				continue;
-			}
-			if (item.prerelease) {
-				if (latestPrerelease == null) {
-					latestPrerelease = item;
-				}
-			} else {
-				if (latestStable == null) {
-					latestStable = item;
-				}
+			if (item.prerelease == prerelease) {
+				return item;
 			}
 		}
+		return null;
+	}
+
+	/**
+	 * Whether a channel's latest release has not been seen before and is newer than the installed
+	 * version. A channel with no saved release only counts its release as new when it is the newest
+	 * one: the pre-release is briefly missing from the feed while each dev build is published, and
+	 * a first launch in that gap must not later offer a dev build that is older than a stable release.
+	 */
+	private boolean isNewRelease(ReleaseItem release, String savedName, ReleaseItem newest,
+								 String installedVersionName) {
+		return release != null
+				&& !release.name.equals(savedName)
+				&& (savedName != null || release == newest)
+				&& !isInstalledOrOlder(release, installedVersionName);
+	}
+
+	private void checkNewReleaseNotifications(List<ReleaseItem> releases, String installedVersionName) {
+		ReleaseItem newest = releases.get(0);
+		ReleaseItem latestStable = latestRelease(releases, false);
+		ReleaseItem latestPrerelease = latestRelease(releases, true);
 
 		SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-		String storedStable = prefs.getString(KEY_LAST_STABLE_RELEASE, null);
-		String storedPrerelease = prefs.getString(KEY_LAST_PRERELEASE, null);
+		String savedStable = prefs.getString(KEY_LAST_STABLE_RELEASE, null);
+		String savedPrerelease = prefs.getString(KEY_LAST_PRERELEASE, null);
 		boolean ignorePrereleases = prefs.getBoolean(KEY_IGNORE_PRERELEASES, false);
 
-		// First-ever launch: seed baselines, and only notify if the installed version is already behind.
-		if (storedStable == null && storedPrerelease == null) {
-			seedReleaseBaselines(prefs, latestStable, latestPrerelease);
+		SharedPreferences.Editor editor = prefs.edit();
+		if (latestStable != null) {
+			editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
+		}
+		if (latestPrerelease != null) {
+			editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
+		}
+		editor.apply();
+
+		// First launch: only notify if the installed version is already behind.
+		if (savedStable == null && savedPrerelease == null) {
 			notifyIfInstalledIsOutdated(latestStable, latestPrerelease, installedVersionName);
 			return;
 		}
 
-		// Steady state: track stable and pre-release versions independently.
-		SharedPreferences.Editor editor = prefs.edit();
-		boolean hasUpdates = false;
+		// Later launches: track stable and pre-release versions independently. When both are new,
+		// the pre-release is only offered as well if it is newer than the stable release.
 		boolean notifiedStable = false;
-		if (latestStable != null && !latestStable.name.equals(storedStable)) {
-			if ((storedStable != null || latestStable == latestOverall)
-					&& !isInstalledOrOlder(latestStable, installedVersionName)) {
-				enqueueStableReleaseNotification(latestStable);
-				notifiedStable = true;
-			}
-			editor.putString(KEY_LAST_STABLE_RELEASE, latestStable.name);
-			hasUpdates = true;
+		if (isNewRelease(latestStable, savedStable, newest, installedVersionName)) {
+			enqueueStableReleaseNotification(latestStable);
+			notifiedStable = true;
 		}
-
-		if (latestPrerelease != null && !latestPrerelease.name.equals(storedPrerelease)) {
-			boolean isTopRelease = latestPrerelease == latestOverall;
-			if (!ignorePrereleases && (!notifiedStable || isTopRelease)
-					&& (storedPrerelease != null || isTopRelease)
-					&& !isInstalledOrOlder(latestPrerelease, installedVersionName)) {
-				enqueuePrereleaseNotification(latestPrerelease);
-			}
-			editor.putString(KEY_LAST_PRERELEASE, latestPrerelease.name);
-			hasUpdates = true;
-		}
-
-		if (hasUpdates) {
-			editor.apply();
+		if (!ignorePrereleases && (!notifiedStable || latestPrerelease == newest)
+				&& isNewRelease(latestPrerelease, savedPrerelease, newest, installedVersionName)) {
+			enqueuePrereleaseNotification(latestPrerelease);
 		}
 	}
 
