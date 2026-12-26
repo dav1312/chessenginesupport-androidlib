@@ -21,10 +21,14 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Html;
+import android.text.Spanned;
 import android.text.format.Formatter;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -61,6 +65,9 @@ public class MainActivity extends Activity {
 	private static final int COLOR_PURPLE_TEXT = 0xFFB39DDB;
 	private static final int COLOR_RED = 0xFFC62828;
 	private static final int COLOR_RED_TEXT = 0xFFEF9A9A;
+	private static final int COLOR_LINK_GREEN = 0xFF5EC483;
+	private static final int RELEASE_PREVIEW_MAX_CHARS = 240;
+	private static final int RELEASE_PREVIEW_MAX_LINES = 6;
 
 	private final ExecutorService executor = Executors.newFixedThreadPool(3);
 	private final Deque<InAppNotification> notificationQueue = new ArrayDeque<>();
@@ -244,6 +251,7 @@ public class MainActivity extends Activity {
 		// update download and its dialogs survive; resize the open dialog to the new screen width.
 		if (activeDialog != null) {
 			configureModalWindow(activeDialog);
+			sizeReleaseNotesScrollView(activeDialog);
 		}
 	}
 
@@ -376,6 +384,11 @@ public class MainActivity extends Activity {
 		return cardBg;
 	}
 
+	private int getModalWidthPx() {
+		int screenWidth = getResources().getDisplayMetrics().widthPixels;
+		return Math.min(Math.round(screenWidth * 0.9f), dpToPx(380));
+	}
+
 	private void configureModalWindow(Dialog dialog) {
 		Window window = dialog.getWindow();
 		if (window != null) {
@@ -384,11 +397,112 @@ public class MainActivity extends Activity {
 			WindowManager.LayoutParams params = window.getAttributes();
 			params.dimAmount = 0.65f;
 			params.gravity = Gravity.CENTER;
-			int screenWidth = getResources().getDisplayMetrics().widthPixels;
-			params.width = Math.min(Math.round(screenWidth * 0.9f), dpToPx(380));
+			params.width = getModalWidthPx();
 			params.height = WindowManager.LayoutParams.WRAP_CONTENT;
 			window.setAttributes(params);
 		}
+	}
+
+	private void sizeReleaseNotesScrollView(Dialog dialog) {
+		View scrollView = dialog.findViewById(R.id.scrollReleaseNotes);
+		View bodyView = dialog.findViewById(R.id.txtReleaseNotesBody);
+		if (scrollView == null || bodyView == null) {
+			return;
+		}
+		int screenHeight = getResources().getDisplayMetrics().heightPixels;
+		int maxScrollHeight = Math.max(
+				dpToPx(100),
+				Math.min(Math.round(screenHeight * 0.6f), screenHeight - dpToPx(260)));
+		int bodyWidth = Math.max(0, getModalWidthPx() - dpToPx(48));
+		bodyView.measure(
+				View.MeasureSpec.makeMeasureSpec(bodyWidth, View.MeasureSpec.AT_MOST),
+				View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+		ViewGroup.LayoutParams lp = scrollView.getLayoutParams();
+		lp.height = bodyView.getMeasuredHeight() > maxScrollHeight
+				? maxScrollHeight
+				: ViewGroup.LayoutParams.WRAP_CONTENT;
+		scrollView.setLayoutParams(lp);
+	}
+
+	private void applyMarkdownText(TextView view, CharSequence text) {
+		view.setText(text);
+		view.setHighlightColor(Color.TRANSPARENT);
+		if (text instanceof Spanned
+				&& ((Spanned) text).getSpans(0, text.length(), ClickableSpan.class).length > 0) {
+			view.setMovementMethod(LinkMovementMethod.getInstance());
+		} else {
+			view.setMovementMethod(null);
+			view.setClickable(false);
+			view.setFocusable(false);
+		}
+	}
+
+	private void showReleaseNotesDialog(final ReleaseItem release) {
+		if (isActivityGone()) {
+			return;
+		}
+		dismissActiveDialog();
+
+		final Dialog dialog = new Dialog(this);
+		dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+		dialog.setContentView(R.layout.dialog_release_notes);
+		dialog.setCancelable(true);
+		dialog.setCanceledOnTouchOutside(true);
+		configureModalWindow(dialog);
+
+		int accentColor = release.prerelease ? COLOR_PURPLE : COLOR_GREEN;
+		int accentTextColor = release.prerelease ? COLOR_PURPLE_TEXT : COLOR_GREEN;
+		int linkColor = release.prerelease ? COLOR_PURPLE_TEXT : COLOR_LINK_GREEN;
+		int primaryButtonBg = release.prerelease ? R.drawable.button_purple : R.drawable.button_primary;
+
+		View card = dialog.findViewById(R.id.releaseNotesCard);
+		card.setBackground(createCardBackground(accentColor));
+
+		TextView txtTitle = dialog.findViewById(R.id.txtReleaseNotesTitle);
+		txtTitle.setText(release.name);
+		txtTitle.setTextColor(accentTextColor);
+
+		TextView txtDate = dialog.findViewById(R.id.txtReleaseNotesDate);
+		String dateToShow = release.publishedAt;
+		if (dateToShow != null && dateToShow.length() >= 10) {
+			dateToShow = dateToShow.substring(0, 10);
+		}
+		if (dateToShow != null && !dateToShow.isEmpty()) {
+			txtDate.setText("Published: " + dateToShow);
+			txtDate.setVisibility(View.VISIBLE);
+		} else {
+			txtDate.setVisibility(View.GONE);
+		}
+
+		TextView txtBody = dialog.findViewById(R.id.txtReleaseNotesBody);
+		float density = getResources().getDisplayMetrics().density;
+		applyMarkdownText(txtBody,
+				MarkdownRenderer.render(release.body, this::openUrl, linkColor, density));
+
+		Button btnClose = dialog.findViewById(R.id.btnReleaseNotesClose);
+		btnClose.setBackgroundResource(primaryButtonBg);
+		btnClose.setOnClickListener(v -> dismissDialog(dialog));
+
+		Button btnGitHub = dialog.findViewById(R.id.btnReleaseNotesGitHub);
+		if (UrlPolicy.isAllowedHttpsUrl(release.htmlUrl)) {
+			btnGitHub.setVisibility(View.VISIBLE);
+			btnGitHub.setOnClickListener(v -> openUrl(release.htmlUrl));
+		} else {
+			btnGitHub.setVisibility(View.GONE);
+		}
+
+		dialog.setOnDismissListener(d -> {
+			if (activeDialog == dialog) {
+				activeDialog = null;
+			}
+			if (!isDestroying && activeDialog == null) {
+				showNextNotification();
+			}
+		});
+
+		sizeReleaseNotesScrollView(dialog);
+		activeDialog = dialog;
+		dialog.show();
 	}
 
 	private void startApkUpdate(final ReleaseItem release, final AssetItem apkAsset) {
@@ -861,13 +975,28 @@ public class MainActivity extends Activity {
 		}
 		card.addView(createTextView("Published: " + dateToShow, 0xFF999999, 12, false, matchWrapParams(4, 8)));
 
-		// Body info
+		// Body preview
 		if (!item.body.isEmpty()) {
-			String bodySnippet = item.body.trim();
-			if (bodySnippet.length() > 200) {
-				bodySnippet = bodySnippet.substring(0, 200) + "...";
+			int linkColor = item.prerelease ? COLOR_PURPLE_TEXT : COLOR_LINK_GREEN;
+			float density = getResources().getDisplayMetrics().density;
+			MarkdownRenderer.RenderResult preview = MarkdownRenderer.renderPreview(
+					item.body, RELEASE_PREVIEW_MAX_CHARS, RELEASE_PREVIEW_MAX_LINES,
+					this::openUrl, linkColor, density);
+			if (preview.text.length() > 0) {
+				TextView txtBody = createTextView(
+						"", 0xFFCCCCCC, 14, false,
+						matchWrapParams(0, preview.truncated ? 8 : 12));
+				txtBody.setLineSpacing(0f, 1.2f);
+				applyMarkdownText(txtBody, preview.text);
+				card.addView(txtBody);
 			}
-			card.addView(createTextView(bodySnippet, 0xFFCCCCCC, 14, false, matchWrapParams(0, 12)));
+			if (preview.truncated) {
+				Button btnFullNotes = createActionButton(
+						"Read Full Notes", R.drawable.button_secondary, 13, false,
+						8, 8, 0, 12, "");
+				btnFullNotes.setOnClickListener(v -> showReleaseNotesDialog(item));
+				card.addView(btnFullNotes);
+			}
 		}
 
 		// In-app update button when a verifiable APK asset is present
