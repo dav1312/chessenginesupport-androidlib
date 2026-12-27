@@ -898,16 +898,6 @@ public class MainActivity extends Activity {
 			}
 		}
 
-		// Quick Android download list
-		if (!item.assets.isEmpty()) {
-			card.addView(createTextView("Download Android Binaries:", 0xFFFFFFFF, 13, true, matchWrapParams(0, 6)));
-			for (final AssetItem asset : item.assets) {
-				card.addView(createActionButton(
-						displayAssetName(asset.name), R.drawable.button_secondary, 13, false,
-						8, 8, 0, 6, asset.browserDownloadUrl));
-			}
-		}
-
 		// View Release button
 		card.addView(createActionButton(
 				"View Release on GitHub", R.drawable.button_secondary, 13, false,

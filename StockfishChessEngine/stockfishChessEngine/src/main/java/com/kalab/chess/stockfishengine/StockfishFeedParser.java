@@ -83,14 +83,13 @@ public class StockfishFeedParser {
                 if (assetsArray != null) {
                     for (int j = 0; j < assetsArray.length(); j++) {
                         JSONObject assetObj = assetsArray.getJSONObject(j);
-                        String assetName = optNonNullString(assetObj, "name");
-                        if (assetName.toLowerCase().contains("android") || assetName.toLowerCase().contains("apk")) {
-                            AssetItem asset = new AssetItem();
-                            asset.name = assetName;
+                        AssetItem asset = new AssetItem();
+                        asset.name = optNonNullString(assetObj, "name");
+                        asset.contentType = optNonNullString(assetObj, "content_type");
+                        if (asset.isApk()) {
                             asset.browserDownloadUrl = optNonNullString(assetObj, "browser_download_url");
                             asset.digest = optNonNullString(assetObj, "digest");
                             asset.size = assetObj.isNull("size") ? 0L : assetObj.optLong("size", 0L);
-                            asset.contentType = optNonNullString(assetObj, "content_type");
                             release.assets.add(asset);
                         }
                     }
